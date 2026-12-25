@@ -1,0 +1,17 @@
+# secrets - never commit
+.env
+*.env
+!.env.example
+
+# bot runtime files
+bot.log
+bot.pid
+wcl_cache.json
+watched_channels.json
+wcl_extra_players.json
+wcl_healers.json
+__pycache__/
+*.pyc
+
+# WoW saved data
+SavedVariables/

@@ -1,0 +1,14 @@
+## Interface: 16001
+## Title: Loot Council Forever
+## Notes: Mark raid loot as Loot Council, see LC tags on items, collect rolls with equipped items.
+## Author: nikol
+## Version: 1.3.0
+## SavedVariables: LootCouncilForeverDB
+## OptionalDeps: Gargul
+## IconTexture: Interface\Icons\INV_Misc_Bag_10_Blue
+
+Data.lua
+BiS.lua
+ParseData.lua
+Core.lua
+UI.lua
