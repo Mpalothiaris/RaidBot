@@ -988,7 +988,7 @@ local STAT_ORDER = {
     "ITEM_MOD_SPIRIT_SHORT", "ITEM_MOD_ATTACK_POWER_SHORT", "ITEM_MOD_RANGED_ATTACK_POWER_SHORT",
     "ITEM_MOD_SPELL_POWER_SHORT", "ITEM_MOD_SPELL_HEALING_DONE_SHORT", "ITEM_MOD_SPELL_DAMAGE_DONE_SHORT",
     "ITEM_MOD_HIT_RATING_SHORT", "ITEM_MOD_CRIT_RATING_SHORT", "ITEM_MOD_HASTE_RATING_SHORT",
-    "ITEM_MOD_EXPERTISE_RATING_SHORT", "ITEM_MOD_MASTERY_RATING_SHORT", "ITEM_MOD_MANA_REGENERATION_SHORT",
+    "ITEM_MOD_EXPERTISE_RATING_SHORT", "LCF_DODGE_PARRY", "ITEM_MOD_MASTERY_RATING_SHORT", "ITEM_MOD_MANA_REGENERATION_SHORT",
     "ITEM_MOD_DEFENSE_SKILL_RATING_SHORT", "ITEM_MOD_DODGE_RATING_SHORT", "ITEM_MOD_PARRY_RATING_SHORT",
     "ITEM_MOD_BLOCK_RATING_SHORT", "ITEM_MOD_BLOCK_VALUE_SHORT", "RESISTANCE0_NAME", "ITEM_MOD_DAMAGE_PER_SECOND_SHORT",
 }
@@ -998,7 +998,7 @@ local STAT_SHORT = {
     ITEM_MOD_RANGED_ATTACK_POWER_SHORT = "RAP", ITEM_MOD_SPELL_POWER_SHORT = "SP",
     ITEM_MOD_SPELL_HEALING_DONE_SHORT = "Heal", ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = "SpDmg",
     ITEM_MOD_HIT_RATING_SHORT = "Hit", ITEM_MOD_CRIT_RATING_SHORT = "Crit", ITEM_MOD_HASTE_RATING_SHORT = "Haste",
-    ITEM_MOD_EXPERTISE_RATING_SHORT = "Exp", ITEM_MOD_MASTERY_RATING_SHORT = "Mast",
+    ITEM_MOD_EXPERTISE_RATING_SHORT = "Exp", LCF_DODGE_PARRY = "% Exp", ITEM_MOD_MASTERY_RATING_SHORT = "Mast",
     ITEM_MOD_MANA_REGENERATION_SHORT = "MP5", ITEM_MOD_DEFENSE_SKILL_RATING_SHORT = "Def",
     ITEM_MOD_DODGE_RATING_SHORT = "Dodge", ITEM_MOD_PARRY_RATING_SHORT = "Parry",
     ITEM_MOD_BLOCK_RATING_SHORT = "Block", ITEM_MOD_BLOCK_VALUE_SHORT = "BlkVal", RESISTANCE0_NAME = "Armor",
@@ -1007,12 +1007,46 @@ local STAT_SHORT = {
 local STAT_RANK = {}
 for i, k in ipairs(STAT_ORDER) do STAT_RANK[k] = i end
 
+-- "Equip: ... chance for your attacks to be dodged or parried ... by 1.5%" is an equip line,
+-- not a normal stat, so it's read from the item's tooltip text
+local DODGE_PARRY_KEY = "LCF_DODGE_PARRY"
+local tooltipCache = {}
+local function dodgeParryReduction(linkOrString)
+    if tooltipCache[linkOrString] ~= nil then return tooltipCache[linkOrString] or nil end
+    if not (C_TooltipInfo and C_TooltipInfo.GetHyperlink) then return nil end
+    local link = linkOrString
+    if type(link) == "string" and not link:find("|H") and link:find("^item:") then
+        link = select(2, LCF.GetItemInfo(link)) or link
+    end
+    local ok, data = pcall(C_TooltipInfo.GetHyperlink, link)
+    if not ok or type(data) ~= "table" or type(data.lines) ~= "table" then return nil end
+    local total = 0
+    for _, line in ipairs(data.lines) do
+        local text = line.leftText
+        if type(text) == "string" and not (issecretvalue and issecretvalue(text)) then
+            local low = text:lower()
+            if low:find("dodge") and (low:find("parr") or low:find("be dodged")) and
+               (low:find("reduc") or low:find("chance")) then
+                local n = tonumber(low:match("(%d+%.?%d*)%s*%%"))
+                if n then total = total + n end
+            end
+        end
+    end
+    tooltipCache[linkOrString] = (total > 0) and total or false
+    return total > 0 and total or nil
+end
+
 local function itemStats(linkOrString)
     if not linkOrString then return nil end
     local getStats = (C_Item and C_Item.GetItemStats) or GetItemStats
     if not getStats then return nil end
     local ok, t = pcall(getStats, linkOrString)
-    if ok and type(t) == "table" then return t end
+    if not ok or type(t) ~= "table" then return nil end
+    local copy = {}
+    for k, v in pairs(t) do copy[k] = v end
+    local dp = dodgeParryReduction(linkOrString)
+    if dp and not copy.ITEM_MOD_EXPERTISE_RATING_SHORT then copy[DODGE_PARRY_KEY] = dp end
+    return copy
 end
 
 local function itemLevel(linkOrString)
@@ -1050,10 +1084,11 @@ function LCF:StatChange(newLink, equipped)
     for k in pairs(old) do keys[k] = true end
     local out = {}
     for k in pairs(keys) do
-        if k:find("^ITEM_MOD_") or k == "RESISTANCE0_NAME" then
+        if k:find("^ITEM_MOD_") or k == "RESISTANCE0_NAME" or k == DODGE_PARRY_KEY then
             local d = (new[k] or 0) - (old[k] or 0)
             if math.abs(d) >= 0.05 then
-                local name = (type(_G[k]) == "string" and _G[k]) or k:gsub("^ITEM_MOD_", ""):gsub("_SHORT$", "")
+                local name = (k == DODGE_PARRY_KEY and "Chance to be dodged / parried reduced (%)")
+                    or (type(_G[k]) == "string" and _G[k]) or k:gsub("^ITEM_MOD_", ""):gsub("_SHORT$", "")
                 out[#out + 1] = { key = k, name = name, short = STAT_SHORT[k] or name, delta = d }
             end
         end
@@ -1072,7 +1107,7 @@ end
 local W_PHYS = { ITEM_MOD_STRENGTH_SHORT = 2, ITEM_MOD_AGILITY_SHORT = 2, ITEM_MOD_ATTACK_POWER_SHORT = 1,
                  ITEM_MOD_RANGED_ATTACK_POWER_SHORT = 1, ITEM_MOD_HIT_RATING_SHORT = "pct20",
                  ITEM_MOD_CRIT_RATING_SHORT = "pct20", ITEM_MOD_HASTE_RATING_SHORT = "pct15",
-                 ITEM_MOD_EXPERTISE_RATING_SHORT = "pct15", ITEM_MOD_STAMINA_SHORT = 0.1,
+                 ITEM_MOD_EXPERTISE_RATING_SHORT = "pct25", LCF_DODGE_PARRY = 25, ITEM_MOD_STAMINA_SHORT = 0.1,
                  ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 14 }
 local W_CASTER = { ITEM_MOD_SPELL_POWER_SHORT = 1, ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = 1, ITEM_MOD_INTELLECT_SHORT = 0.4,
                    ITEM_MOD_HIT_RATING_SHORT = "pct12", ITEM_MOD_CRIT_RATING_SHORT = "pct10",
@@ -1085,7 +1120,7 @@ local W_TANK = { ITEM_MOD_STAMINA_SHORT = 1, RESISTANCE0_NAME = 0.1, ITEM_MOD_DE
                  ITEM_MOD_DODGE_RATING_SHORT = "pct15", ITEM_MOD_PARRY_RATING_SHORT = "pct12",
                  ITEM_MOD_BLOCK_RATING_SHORT = "pct8", ITEM_MOD_BLOCK_VALUE_SHORT = 0.3,
                  ITEM_MOD_STRENGTH_SHORT = 0.6, ITEM_MOD_AGILITY_SHORT = 0.6, ITEM_MOD_HIT_RATING_SHORT = "pct8",
-                 ITEM_MOD_ATTACK_POWER_SHORT = 0.2, ITEM_MOD_EXPERTISE_RATING_SHORT = "pct8" }
+                 ITEM_MOD_ATTACK_POWER_SHORT = 0.2, ITEM_MOD_EXPERTISE_RATING_SHORT = "pct10", LCF_DODGE_PARRY = 10 }
 local CASTER_CLASS = { MAGE = true, WARLOCK = true, PRIEST = true }
 local HYBRID_CLASS = { DRUID = true, SHAMAN = true, PALADIN = true }
 
