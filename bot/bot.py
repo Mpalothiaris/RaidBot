@@ -1057,6 +1057,9 @@ class WarcraftLogs:
                 hist_age = WCL_TODAY_MINUTES * 60 if force else WCL_HIST_HOURS * 3600
                 if now - c.get("hist", (0, None))[0] > hist_age:
                     todo.append((n, "Historical"))
+            # players with no numbers yet first, then the oldest - so if Warcraft Logs stops
+            # answering halfway, the next sync carries on where this one stopped
+            todo.sort(key=lambda t: (cache.get(t[0], {}).get(t[1] == "Today" and "today" or "hist") or (0, None))[0])
             if todo and left < len(todo) * 3 + 20:
                 mins = int((rl.get("pointsResetIn") or 3600) / 60) + 1
                 raise RuntimeError(f"Warcraft Logs: only {round(left)} API points left this hour - "
