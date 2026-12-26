@@ -1108,13 +1108,19 @@ end
 --   Strength: 2 AP for Warrior, Paladin, Shaman, Druid; 1 for Rogue; Hunter 2 but melee only
 --   Agility:  1 AP for Druid (cat) and Rogue, 2 for Hunter, 0 for the others;
 --             every class also gets 1% crit per 20 Agility
---   1% Hit = 60 AP, 1% crit = CRIT_AP, 1% expertise / less dodged or parried = 115 AP
+--   1% Hit = HIT_AP, 1% crit = CRIT_AP, 1% expertise / less dodged or parried = EXP_AP
 -- value of 1% crit (= 14 crit rating) in attack power, from your table; the addon doesn't know
 -- the spec, so DPS uses the spec average and tanks (from the parse data) the tank value
 local CRIT_AP = { DRUID = 30.6, HUNTER = 37.6, PALADIN = 48.8, ROGUE = 20.1, SHAMAN = 39.3, WARRIOR = 32.4 }
 local CRIT_AP_TANK = { DRUID = 25.5, PALADIN = 36.0, WARRIOR = 25.7 }
 local CRIT_AP_HUNTER_MELEE = 54.0        -- Survival
 local CRIT_RATING_PER_PCT = 14
+-- 1% hit / 1% expertise (10 rating each) in attack power, per class, from your table.
+-- The spec isn't known, so: Rogue = average of the 3 specs, Warrior = Arms + Fury,
+-- Hunter = BM + MM, or Survival when the item is BiS for a melee / weave hunter.
+local HIT_AP = { DRUID = 19.7, HUNTER = 28.05, PALADIN = 28.6, ROGUE = 14.5, SHAMAN = 48.2, WARRIOR = 27.25 }
+local EXP_AP = { DRUID = 18.9, HUNTER = 11.75, PALADIN = 56.7, ROGUE = 22.9, SHAMAN = 48.2, WARRIOR = 26.65 }
+local HIT_AP_HUNTER_MELEE, EXP_AP_HUNTER_MELEE = 52.5, 31.0
 local AP_STR = { WARRIOR = 2, PALADIN = 2, SHAMAN = 2, DRUID = 2, ROGUE = 1, HUNTER = 2 }
 local AP_AGI = { WARRIOR = 0, PALADIN = 0, SHAMAN = 0, DRUID = 1, ROGUE = 1, HUNTER = 2 }
 local function critAP(class, hunterMelee, tank)
@@ -1126,16 +1132,18 @@ local function physWeights(class, hunterMelee)
     local str = AP_STR[class] or 2
     if class == "HUNTER" and not hunterMelee then str = 0 end      -- ranged damage: Agility only
     local crit = critAP(class, hunterMelee)
+    local hitAP = (class == "HUNTER" and hunterMelee) and HIT_AP_HUNTER_MELEE or (HIT_AP[class] or 25)
+    local expAP = (class == "HUNTER" and hunterMelee) and EXP_AP_HUNTER_MELEE or (EXP_AP[class] or 25)
     return {
         ITEM_MOD_STRENGTH_SHORT = str,
         ITEM_MOD_AGILITY_SHORT = (AP_AGI[class] or 0) + crit / 20,
         ITEM_MOD_ATTACK_POWER_SHORT = 1,
         ITEM_MOD_RANGED_ATTACK_POWER_SHORT = (class == "HUNTER") and 1 or 0,
-        ITEM_MOD_HIT_RATING_SHORT = "pct60",
+        ITEM_MOD_HIT_RATING_SHORT = "rate" .. hitAP .. ":10",
         ITEM_MOD_CRIT_RATING_SHORT = "crit" .. crit,
         ITEM_MOD_HASTE_RATING_SHORT = "pct15",
-        ITEM_MOD_EXPERTISE_RATING_SHORT = "pct115",   -- 1% expertise = 115 AP, same as 1% less dodged/parried
-        LCF_DODGE_PARRY = 115,
+        ITEM_MOD_EXPERTISE_RATING_SHORT = "rate" .. expAP .. ":10",
+        LCF_DODGE_PARRY = expAP,             -- 1% less dodged/parried = 1% expertise
         ITEM_MOD_STAMINA_SHORT = 0.1,
         ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 14,
     }
@@ -1178,6 +1186,11 @@ end
 
 -- "pctN": shown as a percent on the item (small numbers) = N per 1%, else a rating = 1 per point
 local function weightOf(w, delta)
+    if type(w) == "string" and w:find("^rate") then       -- "rate<AP per 1%>:<rating per 1%>"
+        local perPct, ratingPerPct = w:match("rate([%d%.]+):([%d%.]+)")
+        perPct, ratingPerPct = tonumber(perPct), tonumber(ratingPerPct)
+        return (math.abs(delta) <= 6) and perPct or perPct / ratingPerPct
+    end
     if type(w) == "string" and w:find("^crit") then
         local perPct = tonumber(w:match("crit([%d%.]+)"))
         return (math.abs(delta) <= 6) and perPct or perPct / CRIT_RATING_PER_PCT
