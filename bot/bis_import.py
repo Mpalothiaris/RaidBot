@@ -48,10 +48,10 @@ SOURCES = {
 # specs WoWSims has no raid list for: read from the Wowhead Forever BiS guides
 # (first gear set table under "Best in Slot Gear Sets" = the Phase 1 raid set).
 # The bot tries each address until one works.
+# Feral Cat Druid is never imported: you set it yourself (BiS by spec tab), it keeps its list.
 WH = "https://www.wowhead.com/forever/guide/classes/"
 WOWHEAD = {
     "Resto Druid":     ("DRUID",   ["druid/restoration/bis-gear"]),
-    "Feral Cat Druid": ("DRUID",   ["druid/feral/bis-gear-dps", "druid/feral/bis-gear"]),
     "Bear Druid":      ("DRUID",   ["druid/feral/bis-gear-tank"]),
     "Holy Paladin":    ("PALADIN", ["paladin/holy/bis-gear"]),
     "Prot Paladin":    ("PALADIN", ["paladin/protection/bis-gear"]),
