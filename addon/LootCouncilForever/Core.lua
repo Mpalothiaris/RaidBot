@@ -438,7 +438,7 @@ local PICK_SLOTS = {   -- which item types fit each character slot in the picker
     INVTYPE_HEAD = { 1 }, INVTYPE_NECK = { 2 }, INVTYPE_SHOULDER = { 3 }, INVTYPE_CHEST = { 5 },
     INVTYPE_ROBE = { 5 }, INVTYPE_WAIST = { 6 }, INVTYPE_LEGS = { 7 }, INVTYPE_FEET = { 8 },
     INVTYPE_WRIST = { 9 }, INVTYPE_HAND = { 10 }, INVTYPE_FINGER = { 11, 12 }, INVTYPE_TRINKET = { 13, 14 },
-    INVTYPE_CLOAK = { 15 }, INVTYPE_WEAPON = { 16, 17 }, INVTYPE_2HWEAPON = { 16 },
+    INVTYPE_CLOAK = { 15 }, INVTYPE_WEAPON = { 16, 17 }, INVTYPE_2HWEAPON = { 16, 17 },
     INVTYPE_WEAPONMAINHAND = { 16 }, INVTYPE_WEAPONOFFHAND = { 17 }, INVTYPE_SHIELD = { 17 },
     INVTYPE_HOLDABLE = { 17 }, INVTYPE_RANGED = { 18 }, INVTYPE_RANGEDRIGHT = { 18 },
     INVTYPE_THROWN = { 18 }, INVTYPE_RELIC = { 18 },
@@ -976,6 +976,99 @@ end
 function LCF.FormatParse(v)
     if not v then return "|cff666666-|r" end
     return ("|c%s%.1f|r"):format(LCF.ParseColor(v), v)
+end
+
+
+-- ------------------------------------------------- stat change on equip ---
+-- What a roller gains or loses if they equip the dropped item instead of what they wear:
+-- rings / trinkets / one-handers replace the weaker of the two they wear, a two-hander
+-- replaces main hand + off hand.
+local STAT_ORDER = {
+    "ITEM_MOD_STRENGTH_SHORT", "ITEM_MOD_AGILITY_SHORT", "ITEM_MOD_STAMINA_SHORT", "ITEM_MOD_INTELLECT_SHORT",
+    "ITEM_MOD_SPIRIT_SHORT", "ITEM_MOD_ATTACK_POWER_SHORT", "ITEM_MOD_RANGED_ATTACK_POWER_SHORT",
+    "ITEM_MOD_SPELL_POWER_SHORT", "ITEM_MOD_SPELL_HEALING_DONE_SHORT", "ITEM_MOD_SPELL_DAMAGE_DONE_SHORT",
+    "ITEM_MOD_HIT_RATING_SHORT", "ITEM_MOD_CRIT_RATING_SHORT", "ITEM_MOD_HASTE_RATING_SHORT",
+    "ITEM_MOD_EXPERTISE_RATING_SHORT", "ITEM_MOD_MASTERY_RATING_SHORT", "ITEM_MOD_MANA_REGENERATION_SHORT",
+    "ITEM_MOD_DEFENSE_SKILL_RATING_SHORT", "ITEM_MOD_DODGE_RATING_SHORT", "ITEM_MOD_PARRY_RATING_SHORT",
+    "ITEM_MOD_BLOCK_RATING_SHORT", "ITEM_MOD_BLOCK_VALUE_SHORT", "RESISTANCE0_NAME", "ITEM_MOD_DAMAGE_PER_SECOND_SHORT",
+}
+local STAT_SHORT = {
+    ITEM_MOD_STRENGTH_SHORT = "Str", ITEM_MOD_AGILITY_SHORT = "Agi", ITEM_MOD_STAMINA_SHORT = "Sta",
+    ITEM_MOD_INTELLECT_SHORT = "Int", ITEM_MOD_SPIRIT_SHORT = "Spi", ITEM_MOD_ATTACK_POWER_SHORT = "AP",
+    ITEM_MOD_RANGED_ATTACK_POWER_SHORT = "RAP", ITEM_MOD_SPELL_POWER_SHORT = "SP",
+    ITEM_MOD_SPELL_HEALING_DONE_SHORT = "Heal", ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = "SpDmg",
+    ITEM_MOD_HIT_RATING_SHORT = "Hit", ITEM_MOD_CRIT_RATING_SHORT = "Crit", ITEM_MOD_HASTE_RATING_SHORT = "Haste",
+    ITEM_MOD_EXPERTISE_RATING_SHORT = "Exp", ITEM_MOD_MASTERY_RATING_SHORT = "Mast",
+    ITEM_MOD_MANA_REGENERATION_SHORT = "MP5", ITEM_MOD_DEFENSE_SKILL_RATING_SHORT = "Def",
+    ITEM_MOD_DODGE_RATING_SHORT = "Dodge", ITEM_MOD_PARRY_RATING_SHORT = "Parry",
+    ITEM_MOD_BLOCK_RATING_SHORT = "Block", ITEM_MOD_BLOCK_VALUE_SHORT = "BlkVal", RESISTANCE0_NAME = "Armor",
+    ITEM_MOD_DAMAGE_PER_SECOND_SHORT = "DPS",
+}
+local STAT_RANK = {}
+for i, k in ipairs(STAT_ORDER) do STAT_RANK[k] = i end
+
+local function itemStats(linkOrString)
+    if not linkOrString then return nil end
+    local getStats = (C_Item and C_Item.GetItemStats) or GetItemStats
+    if not getStats then return nil end
+    local ok, t = pcall(getStats, linkOrString)
+    if ok and type(t) == "table" then return t end
+end
+
+local function itemLevel(linkOrString)
+    local ok, lvl = pcall(function()
+        if C_Item and C_Item.GetDetailedItemLevelInfo then return C_Item.GetDetailedItemLevelInfo(linkOrString) end
+        return select(4, LCF.GetItemInfo(linkOrString))
+    end)
+    return ok and tonumber(lvl) or 0
+end
+
+-- -> list of { key, name, short, delta } (biggest change first within the usual stat order),
+--    or nil + "loading" while the game is still loading an item
+function LCF:StatChange(newLink, equipped)
+    local new = itemStats(newLink)
+    if not new then return nil, "loading" end
+    local old = {}
+    equipped = equipped or {}
+    local equipLoc = newLink and select(4, GetItemInfoInstant(newLink))
+    local replaced = {}
+    if equipLoc == "INVTYPE_2HWEAPON" then
+        replaced = equipped                                  -- main hand + off hand
+    elseif #equipped >= 2 then
+        local a, b = equipped[1], equipped[2]                -- the weaker one gets replaced
+        replaced = { itemLevel(a) <= itemLevel(b) and a or b }
+    elseif equipped[1] then
+        replaced = { equipped[1] }
+    end
+    for _, istr in ipairs(replaced) do
+        local st = itemStats(istr)
+        if not st then return nil, "loading" end
+        for k, v in pairs(st) do old[k] = (old[k] or 0) + v end
+    end
+    local keys = {}
+    for k in pairs(new) do keys[k] = true end
+    for k in pairs(old) do keys[k] = true end
+    local out = {}
+    for k in pairs(keys) do
+        if k:find("^ITEM_MOD_") or k == "RESISTANCE0_NAME" then
+            local d = (new[k] or 0) - (old[k] or 0)
+            if math.abs(d) >= 0.05 then
+                local name = (type(_G[k]) == "string" and _G[k]) or k:gsub("^ITEM_MOD_", ""):gsub("_SHORT$", "")
+                out[#out + 1] = { key = k, name = name, short = STAT_SHORT[k] or name, delta = d }
+            end
+        end
+    end
+    table.sort(out, function(x, y)
+        local rx, ry = STAT_RANK[x.key] or 99, STAT_RANK[y.key] or 99
+        if rx ~= ry then return rx < ry end
+        return x.name < y.name
+    end)
+    return out, (#replaced == 0) and "empty" or nil
+end
+
+function LCF.FormatStatDelta(d)
+    local v = (math.abs(d - math.floor(d)) > 0.05) and ("%.1f"):format(math.abs(d)) or tostring(math.floor(math.abs(d) + 0.5))
+    return (d > 0 and "|cff40ff40+" or "|cffff4040-") .. v
 end
 
 -- ------------------------------------------------------ Gargul rolls ---

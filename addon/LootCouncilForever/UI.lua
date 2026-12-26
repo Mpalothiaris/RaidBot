@@ -1575,7 +1575,7 @@ end
 
 -- ========================================================= council window ===
 
-local council = makeWindow("LootCouncilForeverCouncil", "Loot Council - rolls", 950, 400)
+local council = makeWindow("LootCouncilForeverCouncil", "Loot Council - rolls", 900, 260)
 makeScalable(council, "council")
 council:ClearAllPoints()
 council:SetPoint("CENTER", 0, 60)
@@ -1611,24 +1611,31 @@ council.state = council:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 council.state:SetPoint("TOPRIGHT", -16, -36)
 
 
-local cScroll, cContent = makeScroll(council, 10, -76, 900, 270)
+local cScroll, cContent = makeScroll(council, 10, -76, 860, 3 * ROW_H)
 
 -- column layout shared by the titles and the rows: x, width, alignment
-local CCOL = {
-    name  = { 4,   140, "LEFT",   "Player" },
-    today = { 148, 42,  "CENTER", "Today" },
-    hist  = { 192, 42,  "CENTER", "Hist" },
-    resp  = { 240, 70,  "LEFT",   "Answer" },
-    roll  = { 312, 40,  "CENTER", "Roll" },
-    votes = { 356, 50,  "CENTER", "Votes" },
-    eq1   = { 412, 130, "LEFT",   "Equipped in that slot" },
-    eq2   = { 546, 130, "LEFT",   "" },
-    bis   = { 682, 140, "LEFT",   "BiS" },
+local CCOL = {   -- x is worked out by layoutCouncil (columns sit next to each other)
+    name  = { 4, 124, "LEFT",   "Player" },
+    today = { 0, 40,  "CENTER", "Today" },
+    hist  = { 0, 40,  "CENTER", "Hist" },
+    resp  = { 0, 62,  "LEFT",   "Answer" },
+    roll  = { 0, 36,  "CENTER", "Roll" },
+    votes = { 0, 42,  "CENTER", "Votes" },
+    eq1   = { 0, 130, "LEFT",   "Equipped" },
+    eq2   = { 0, 130, "LEFT",   "" },
+    bis   = { 0, 130, "LEFT",   "BiS" },
+    stats = { 0, 190, "LEFT",   "Stat change if equipped" },
 }
+local CCOL_ORDER = { "name", "today", "hist", "resp", "roll", "votes", "eq1", "eq2", "bis", "stats" }
+local AWARD_W = 62
+do
+    local x = 4
+    for _, key in ipairs(CCOL_ORDER) do CCOL[key][1] = x; x = x + CCOL[key][2] + 4 end
+end
 -- column titles; Today / Hist / Answer / Roll can be clicked to sort
 council.sortTitles = {}
 local SORTABLE = { today = true, hist = true, resp = true, votes = true }
-for _, key in ipairs({ "name", "today", "hist", "resp", "roll", "votes", "eq1", "bis" }) do
+for _, key in ipairs({ "name", "today", "hist", "resp", "roll", "votes", "eq1", "bis", "stats" }) do
     local c = CCOL[key]
     local holder = council
     if SORTABLE[key] then
@@ -1663,7 +1670,7 @@ for _, key in ipairs({ "name", "today", "hist", "resp", "roll", "votes", "eq1", 
         if c[3] == "LEFT" then t:SetPoint("LEFT", 5, 0) end
     end
     t:SetText(c[4])
-    council.sortTitles[key] = { fs = t, title = c[4] }
+    council.sortTitles[key] = { fs = t, title = c[4], holder = holder }
 end
 
 -- MS first, then Upgrade, then OS, then the rest
@@ -1698,7 +1705,7 @@ local function getCouncilRow(i)
     local r = cRows[i]
     if r then return r end
     r = CreateFrame("Frame", nil, cContent)
-    r:SetSize(890, ROW_H)
+    r:SetSize(860, ROW_H)
     r:SetPoint("TOPLEFT", 0, -(i - 1) * ROW_H)
     r.bg = r:CreateTexture(nil, "BACKGROUND")
     r.bg:SetAllPoints()
@@ -1736,6 +1743,26 @@ local function getCouncilRow(i)
     placeCol(r, r.eq1, "eq1")
     r.eq2 = makeItemCell(r, CCOL.eq2[2])
     placeCol(r, r.eq2, "eq2")
+    -- stat change if they equip the item (hover: the full list)
+    r.stats = CreateFrame("Button", nil, r)
+    r.stats:SetHeight(ROW_H)
+    placeCol(r, r.stats, "stats")
+    r.stats.text = r.stats:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.stats.text:SetAllPoints()
+    r.stats.text:SetJustifyH("LEFT")
+    r.stats.text:SetWordWrap(false)
+    r.stats:SetScript("OnEnter", function(self)
+        if not self.list then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("If " .. (r.player or "they") .. " equips it")
+        if self.note then GameTooltip:AddLine(self.note, 0.7, 0.7, 0.7, true) end
+        if #self.list == 0 then GameTooltip:AddLine("No stat changes", 1, 1, 1) end
+        for _, st in ipairs(self.list) do
+            GameTooltip:AddDoubleLine(st.name, LCF.FormatStatDelta(st.delta) .. "|r", 1, 1, 1)
+        end
+        GameTooltip:Show()
+    end)
+    r.stats:SetScript("OnLeave", hideTip)
     r.award = makeButton(r, "Award", 56, 20)
     r.award:SetPoint("RIGHT", -2, 0)
     r.award:SetScript("OnClick", function() LCF:Award(council.sessionID, r.player) end)
@@ -1757,6 +1784,43 @@ local function setEquipped(cell, istr)
     if not link then cell.text:SetText("|cff999999loading...|r") end
     cell.link = link or istr
     cell:Show()
+end
+
+
+-- size the roll window to what it shows: the second "Equipped" column only when someone
+-- wears two items for that slot (rings, trinkets, weapons); height grows with the rollers
+local COUNCIL_MAX_ROWS = 12
+local function layoutCouncil(showEq2, nRows)
+    local x = 4
+    for _, key in ipairs(CCOL_ORDER) do
+        if key ~= "eq2" or showEq2 then
+            CCOL[key][1] = x
+            x = x + CCOL[key][2] + 4
+        end
+    end
+    local rowW = x + AWARD_W
+    for key, t in pairs(council.sortTitles) do
+        local c = CCOL[key]
+        if t.holder ~= council then
+            t.holder:ClearAllPoints()
+            t.holder:SetPoint("BOTTOMLEFT", cScroll, "TOPLEFT", c[1] - 5, 2)
+        else
+            t.fs:ClearAllPoints()
+            t.fs:SetPoint("BOTTOMLEFT", cScroll, "TOPLEFT", c[1], 4)
+            if key == "eq1" then t.fs:SetWidth(showEq2 and (c[2] * 2 + 4) or c[2]) end
+        end
+    end
+    for _, r in ipairs(cRows) do
+        r:SetWidth(rowW)
+        for _, key in ipairs(CCOL_ORDER) do
+            if r[key] then placeCol(r, r[key], key) end
+        end
+        if not showEq2 then r.eq2:Hide() end
+    end
+    local rows = math.max(3, math.min(COUNCIL_MAX_ROWS, nRows or 0))
+    cScroll:SetSize(rowW, rows * ROW_H)
+    cContent:SetWidth(rowW)
+    council:SetSize(math.max(560, rowW + 44), 76 + rows * ROW_H + 40)
 end
 
 function LCF:RefreshCouncil()
@@ -1868,11 +1932,29 @@ function LCF:RefreshCouncil()
             row.eq1.icon:SetTexture(nil)
             row.eq1:Show()
         end
+        -- what they gain / lose with it
+        local list, why = LCF:StatChange(s.link or ("item:" .. s.itemID), e.r.eq)
+        row.stats.list = list
+        row.stats.note = (why == "empty") and "Compared with an empty slot." or
+            ((select(4, LCF.GetItemInfoInstant(s.itemID)) == "INVTYPE_2HWEAPON") and "Compared with main hand + off hand."
+             or (e.r.eq and #e.r.eq >= 2) and "Compared with the weaker of the two they wear." or nil)
+        if not list then
+            row.stats.text:SetText(why == "loading" and "|cff999999loading...|r" or "")
+        elseif #list == 0 then
+            row.stats.text:SetText("|cff999999no change|r")
+        else
+            local parts = {}
+            for _, st in ipairs(list) do parts[#parts + 1] = LCF.FormatStatDelta(st.delta) .. " " .. st.short .. "|r" end
+            row.stats.text:SetText(table.concat(parts, "  "))
+        end
         row.award:SetShown(canAward and e.r.resp ~= "pass")
         row:Show()
     end
     for i = #list + 1, #cRows do cRows[i]:Hide() end
     cContent:SetHeight(math.max(1, #list * ROW_H))
+    local showEq2 = false
+    for _, e in ipairs(list) do if e.r.eq and e.r.eq[2] then showEq2 = true end end
+    layoutCouncil(showEq2, #list)
 
     local idx
     for i, id in ipairs(self.sessionOrder) do if id == council.sessionID then idx = i end end
