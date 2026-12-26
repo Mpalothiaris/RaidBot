@@ -58,6 +58,9 @@ WOWHEAD = {
     "Holy Priest":     ("PRIEST",  ["priest/holy/bis-gear"]),
     "Resto Shaman":    ("SHAMAN",  ["shaman/restoration/bis-gear"]),
 }
+# Wowhead refuses downloads from the bot (HTTP 403), so this is off: those specs keep their
+# lists, and Claude can update them from the Wowhead pages on request. Set to True to try again.
+WOWHEAD_ENABLED = False
 WH_HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                             "(KHTML, like Gecko) Chrome/131.0 Safari/537.36",
               "Accept-Language": "en-US,en;q=0.9"}
@@ -343,7 +346,7 @@ async def sync(bis_file: Path, data_lua: Path, page_dir: Path | None = None) -> 
         wh_problems = []
         if page_dir:
             page_dir.mkdir(parents=True, exist_ok=True)
-        for label, (_, paths) in WOWHEAD.items():
+        for label, (_, paths) in (WOWHEAD.items() if WOWHEAD_ENABLED else []):
             for p in paths:
                 try:
                     async with session.get(WH + p, headers=WH_HEADERS) as r:
@@ -400,8 +403,9 @@ async def sync(bis_file: Path, data_lua: Path, page_dir: Path | None = None) -> 
     tmp.write_text(text, encoding="utf-8")
     tmp.replace(bis_file)
 
-    report = (f"{len(sets) - len(wowhead_ok)} specs from WoWSims, {len(wowhead_ok)} from Wowhead"
-              + (f", {len(kept)} kept as they were" if kept else "") + ".")
+    report = (f"{len(sets) - len(wowhead_ok)} specs from WoWSims"
+              + (f", {len(wowhead_ok)} from Wowhead" if wowhead_ok else "")
+              + (f", {len(kept)} kept as they were (healers, Bear, Prot Paladin, Feral Cat)" if kept else "") + ".")
     report += ("\nChanged: " + "; ".join(changes)) if changes else "\nNo changes since the last BiS sync."
     if problems:
         report += "\nNote: " + "; ".join(problems)
