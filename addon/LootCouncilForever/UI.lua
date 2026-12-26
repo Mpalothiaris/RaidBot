@@ -266,6 +266,19 @@ local function getRosterRow(i)
     r.hist:SetPoint("LEFT", r, "LEFT", R_HIST_X, 0)
     r.hist:SetWidth(R_COL_W)
     r.hist:SetJustifyH("CENTER")
+    -- right-click a player: remove them from the list (e.g. people from a battleground)
+    r:EnableMouse(true)
+    r:SetScript("OnMouseUp", function(self, button)
+        if button == "RightButton" and self.player then LCF:HidePlayer(self.player) end
+    end)
+    r:SetScript("OnEnter", function(self)
+        if not self.player then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(self.player)
+        GameTooltip:AddLine("Right-click: remove from this list", 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    r:SetScript("OnLeave", hideTip)
     rRows[i] = r
     return r
 end
@@ -304,6 +317,9 @@ local function refreshRoster()
     local ranked, missing = {}, {}
     if inGroup then
         for _, m in ipairs(groupMembers()) do
+            if LCF:IsHidden(m.name) then
+                -- removed by you
+            else
             local p = LCF:ParseRecord(m.name)
             if p then
                 m.wcl, m.today, m.hist = p.name, LCF:ParseFor(m.name, raid)
@@ -311,11 +327,14 @@ local function refreshRoster()
             else
                 missing[#missing + 1] = m
             end
+            end
         end
     else
         for _, m in ipairs(LCF:ParsePlayerList()) do
-            m.wcl, m.today, m.hist = m.name, LCF:ParseFor(m.name, raid)
-            ranked[#ranked + 1] = m
+            if not LCF:IsHidden(m.name) then
+                m.wcl, m.today, m.hist = m.name, LCF:ParseFor(m.name, raid)
+                ranked[#ranked + 1] = m
+            end
         end
     end
     table.sort(ranked, function(a, b)
@@ -326,9 +345,10 @@ local function refreshRoster()
     table.sort(missing, function(a, b) return a.name < b.name end)
 
     local n = 0
-    local function row(text, today, hist)
+    local function row(text, today, hist, player)
         n = n + 1
         local r = getRosterRow(n)
+        r.player = player
         r.name:SetText(text)
         r.today:SetText(today or "")
         r.hist:SetText(hist or "")
@@ -339,12 +359,15 @@ local function refreshRoster()
         local c = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
         local label = m.wcl or m.name
         row(LCF:RoleIcon(m.name) .. (c and c.colorStr and ("|c%s%s|r"):format(c.colorStr, label) or label),
-            LCF.FormatParse(m.today), LCF.FormatParse(m.hist))
+            LCF.FormatParse(m.today), LCF.FormatParse(m.hist), m.wcl or m.name)
     end
     if #missing > 0 then
         row("|cff888888Not in the latest log:|r")
-        for _, m in ipairs(missing) do row("|cff777777" .. m.name .. "|r") end
+        for _, m in ipairs(missing) do row("|cff777777" .. m.name .. "|r", nil, nil, m.name) end
     end
+    local hiddenN = 0
+    for _ in pairs(LCF.db.hidden or {}) do hiddenN = hiddenN + 1 end
+    if hiddenN > 0 then row(("|cff666666%d removed - type /lc restore to bring them back|r"):format(hiddenN)) end
     for i = n + 1, #rRows do rRows[i]:Hide() end
     local list = { n = n }
     rContent:SetHeight(math.max(1, n * RROW_H))

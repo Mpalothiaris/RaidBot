@@ -1292,6 +1292,10 @@ end
 local SEEN_DAYS = 30
 function LCF:RememberGroup()
     if not self.db or not IsInGroup() then return end
+    -- never remember battleground / arena groups, only your own raid or party
+    local _, instanceType = GetInstanceInfo()
+    if instanceType == "pvp" or instanceType == "arena" then return end
+    if LE_PARTY_CATEGORY_HOME and not IsInGroup(LE_PARTY_CATEGORY_HOME) then return end
     self.db.seen = self.db.seen or {}
     local myRealm = (GetRealmName and GetRealmName()) or ""
     local n = GetNumGroupMembers and GetNumGroupMembers() or 0
@@ -1301,7 +1305,7 @@ function LCF:RememberGroup()
         local u = unit .. i
         if unit == "party" and i == n then u = "player" end
         local name, realm = UnitName(u)
-        if name and not isSecret(name) and name ~= UNKNOWNOBJECT and name ~= "Unknown" then
+        if name and not isSecret(name) and name ~= UNKNOWNOBJECT and name ~= "Unknown" and not self:IsHidden(name) then
             local _, class = UnitClass(u)
             if realm and isSecret(realm) then realm = nil end
             self.db.seen[name] = { realm = (realm and realm ~= "") and realm or myRealm, class = class, last = now }
@@ -1310,6 +1314,32 @@ function LCF:RememberGroup()
     for name, s in pairs(self.db.seen) do
         if type(s) ~= "table" or now - (s.last or 0) > SEEN_DAYS * 86400 then self.db.seen[name] = nil end
     end
+end
+
+-- players you removed from the list (right-click in the list; /lc restore brings them back)
+function LCF:IsHidden(name)
+    local h = self.db and self.db.hidden
+    if not h or not name then return false end
+    if h[name] then return true end
+    local low = name:lower()
+    for n in pairs(h) do
+        if n:lower() == low then return true end
+    end
+    return false
+end
+
+function LCF:HidePlayer(name)
+    self.db.hidden = self.db.hidden or {}
+    self.db.hidden[name] = true
+    if self.db.seen then
+        for n in pairs(self.db.seen) do
+            if n:lower() == name:lower() or name:lower():find("^" .. n:lower():gsub("%p", "%%%0") .. " ") then
+                self.db.seen[n] = nil
+            end
+        end
+    end
+    self:Print(("Removed %s from the player list. The bot stops looking them up after your next /reload. /lc restore brings them back."):format(name))
+    self:RefreshUI()
 end
 
 function LCF:GROUP_ROSTER_UPDATE()
@@ -1384,6 +1414,12 @@ SlashCmdList.LOOTCOUNCILFOREVER = function(input)
             end
         end
         LCF:Print("Mark at least one item as Loot Council first.")
+    elseif cmd == "restore" then
+        local n = 0
+        for _ in pairs(LCF.db.hidden or {}) do n = n + 1 end
+        LCF.db.hidden = {}
+        LCF:Print(("Brought back %d removed player(s)."):format(n))
+        LCF:RefreshUI()
     elseif cmd == "votes" then
         LCF.db.voteDebug = not LCF.db.voteDebug
         LCF:Print("Vote check messages " .. (LCF.db.voteDebug and "ON - you'll see why an officer chat message wasn't counted."
@@ -1406,7 +1442,7 @@ SlashCmdList.LOOTCOUNCILFOREVER = function(input)
             end
         end
     elseif cmd == "help" then
-        LCF:Print("/lc - open the window | /lc mark [item] | /lc unmark [item] | /lc add [item] | /lc remove [item] | /lc scan (reload the AtlasLoot list) | /lc rolls (open the roll window) | /lc parses (check Warcraft Logs names) | /lc votes (show why an officer chat vote was not counted) | /lc test")
+        LCF:Print("/lc - open the window | /lc mark [item] | /lc unmark [item] | /lc add [item] | /lc remove [item] | /lc scan (reload the AtlasLoot list) | /lc rolls (open the roll window) | /lc parses (check Warcraft Logs names) | /lc restore (bring back removed players) | /lc votes (show why an officer chat vote was not counted) | /lc test")
     else
         LCF:ShowMain()
     end

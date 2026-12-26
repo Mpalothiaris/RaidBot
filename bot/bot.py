@@ -1016,12 +1016,19 @@ class WarcraftLogs:
                                  "server": {"slug": _slug(s.get("realm")) or gsrv.get("slug") or "",
                                             "region": (s.get("region") or region or "").lower()}}
                 added.append(name)
+            hidden = addon_hidden_players()
+            if hidden:
+                for n in list(players):
+                    if n.lower() in hidden or any(_same_player(n, h) and " " not in h for h in hidden):
+                        players.pop(n)
+                        if n in added:
+                            added.remove(n)
             if added:
                 print(f"[wcl] also looking up {len(added)} players from your raids / /lc_add: {', '.join(sorted(added))}")
             if not players:
                 raise RuntimeError("Warcraft Logs: the latest log has no players listed")
 
-            if "cache" not in self.__dict__:
+            if True:                       # read the file every sync, so changes to it are picked up
                 try:
                     raw = json.loads(WCL_CACHE_FILE.read_text(encoding="utf-8"))
                     if raw.pop("_version", None) != 2:
@@ -1106,7 +1113,10 @@ class WarcraftLogs:
                         if v is None:
                             v, role = best(ch.get("t")), "tank"
                     c = cache.setdefault(n, {})
-                    c["today" if tf == "Today" else "hist"] = (now, v)
+                    key = "today" if tf == "Today" else "hist"
+                    if v is None and c.get(key) and c[key][1] is not None:
+                        v = c[key][1]          # nothing new from Warcraft Logs: keep the last known number
+                    c[key] = (now, v)
                     if players[n].get("healer"):
                         c["role"] = (now, "healer")
                     elif v is not None and (tf == "Historical" or "role" not in c):
@@ -1229,6 +1239,18 @@ def load_healers() -> list[str]:
 
 def save_healers(names: list[str]) -> None:
     WCL_HEALERS_FILE.write_text(json.dumps(sorted(set(names)), indent=1, ensure_ascii=False), encoding="utf-8")
+
+
+def addon_hidden_players() -> set[str]:
+    """Players you removed from the addon's list (right-click). The bot skips them."""
+    path = find_lc_file()
+    if not path:
+        return set()
+    try:
+        db = read_saved_variables(path).get("LootCouncilForeverDB") or {}
+    except Exception:
+        return set()
+    return {str(n).lower() for n, v in (db.get("hidden") or {}).items() if v}
 
 
 def _same_player(a: str, b: str) -> bool:
