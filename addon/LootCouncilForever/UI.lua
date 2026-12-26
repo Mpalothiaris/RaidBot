@@ -93,6 +93,92 @@ local function makeWindow(name, title, w, h)
     return f
 end
 
+
+-- ---- scaling: drag a window's bottom-right corner and everything in it grows or shrinks
+-- together (same layout). Each window remembers its size; right-click the corner to reset.
+local SCALE_MIN, SCALE_MAX = 0.6, 1.6
+local scalables = {}   -- key -> { frames }
+
+local function savedScale(key)
+    local s = LCF.db and LCF.db.scale and LCF.db.scale[key]
+    return type(s) == "number" and s or 1
+end
+
+-- change the scale but keep the window's top-left corner where it is on screen
+local function setScaleKeepCorner(f, scale)
+    local old = f:GetScale() or 1
+    local l, t = f:GetLeft(), f:GetTop()
+    f:SetScale(scale)
+    if l and t then
+        f:ClearAllPoints()
+        f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", l * old / scale, t * old / scale)
+    end
+end
+
+local function applyScale(key)
+    for _, f in ipairs(scalables[key] or {}) do
+        local s = savedScale(key)
+        if math.abs((f:GetScale() or 1) - s) > 0.001 then
+            if f:IsShown() and not f.lcfNoKeepCorner then setScaleKeepCorner(f, s) else f:SetScale(s) end
+        end
+    end
+end
+LCF.ApplyScale = function(_, key) applyScale(key) end
+
+local function makeScalable(f, key)
+    scalables[key] = scalables[key] or {}
+    table.insert(scalables[key], f)
+    local g = CreateFrame("Button", nil, f)
+    g:SetSize(16, 16)
+    g:SetPoint("BOTTOMRIGHT", -2, 2)
+    g:SetFrameLevel((f:GetFrameLevel() or 1) + 20)
+    g:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+    g:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+    g:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+    g:RegisterForClicks("RightButtonUp")
+    g:SetScript("OnMouseDown", function(self, button)
+        if button ~= "LeftButton" then return end
+        local ui = UIParent:GetEffectiveScale()
+        local cx = GetCursorPosition() / ui
+        local scale = f:GetScale() or 1
+        self.start = { x = cx, scale = scale, width = f:GetWidth() * scale,
+                       left = (f:GetLeft() or 0) * scale, top = (f:GetTop() or 0) * scale }
+        self:SetScript("OnUpdate", function(me)
+            local st = me.start
+            if not st then return end
+            local x = GetCursorPosition() / UIParent:GetEffectiveScale()
+            local w = math.max(50, st.width + (x - st.x))
+            local s = math.max(SCALE_MIN, math.min(SCALE_MAX, st.scale * w / st.width))
+            f:SetScale(s)
+            f:ClearAllPoints()
+            f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", st.left / s, st.top / s)
+        end)
+    end)
+    g:SetScript("OnMouseUp", function(self, button)
+        if button ~= "LeftButton" then return end
+        self:SetScript("OnUpdate", nil)
+        self.start = nil
+        LCF.db.scale = LCF.db.scale or {}
+        local s = f:GetScale() or 1
+        LCF.db.scale[key] = (math.abs(s - 1) < 0.01) and nil or math.floor(s * 100 + 0.5) / 100
+        applyScale(key)          -- the other windows of the same kind (roll popups) follow
+    end)
+    g:SetScript("OnClick", function()
+        if LCF.db.scale then LCF.db.scale[key] = nil end
+        setScaleKeepCorner(f, 1)
+        applyScale(key)
+    end)
+    g:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOPLEFT")
+        GameTooltip:SetText("Drag to make the window bigger or smaller")
+        GameTooltip:AddLine("Right-click: normal size", 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    g:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    f:HookScript("OnShow", function() applyScale(key) end)
+    return g
+end
+
 local function makeScroll(parent, left, top, width, height)
     local sf = CreateFrame("ScrollFrame", nil, parent, "UIPanelScrollFrameTemplate")
     sf:SetPoint("TOPLEFT", left, top)
@@ -152,6 +238,7 @@ main:SetScript("OnDragStop", main.StopMovingOrSizing)
 main:SetClampedToScreen(true)
 tinsert(UISpecialFrames, "LootCouncilForeverMain")
 main:Hide()
+makeScalable(main, "main")
 if main.SetTitle then
     main:SetTitle("Loot Council Forever")
 else
@@ -1428,6 +1515,8 @@ local function getPopup()
     local p = CreateFrame("Frame", nil, UIParent, "BasicFrameTemplateWithInset")
     p:SetSize(360, 96)
     p:SetFrameStrata("DIALOG")
+    p.lcfNoKeepCorner = true          -- popups are placed by layoutPopups
+    makeScalable(p, "popup")
     p.title = p:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     p.title:SetPoint("TOP", 0, -5)
     p.item = makeItemCell(p, 320)
@@ -1470,6 +1559,7 @@ end
 -- ========================================================= council window ===
 
 local council = makeWindow("LootCouncilForeverCouncil", "Loot Council - rolls", 950, 400)
+makeScalable(council, "council")
 council:ClearAllPoints()
 council:SetPoint("CENTER", 0, 60)
 
