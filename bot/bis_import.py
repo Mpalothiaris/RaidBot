@@ -51,12 +51,11 @@ SOURCES = {
 WH = "https://www.wowhead.com/forever/guide/classes/"
 WOWHEAD = {
     "Resto Druid":     ("DRUID",   ["druid/restoration/bis-gear"]),
-    "Feral Cat Druid": ("DRUID",   ["druid/feral/dps/bis-gear", "druid/feral-dps/bis-gear", "druid/feral/bis-gear"]),
-    "Bear Druid":      ("DRUID",   ["druid/feral/tank/bis-gear", "druid/feral-tank/bis-gear", "druid/guardian/bis-gear",
-                                    "druid/bear/bis-gear"]),
+    "Feral Cat Druid": ("DRUID",   ["druid/feral/bis-gear-dps", "druid/feral/bis-gear"]),
+    "Bear Druid":      ("DRUID",   ["druid/feral/bis-gear-tank"]),
     "Holy Paladin":    ("PALADIN", ["paladin/holy/bis-gear"]),
     "Prot Paladin":    ("PALADIN", ["paladin/protection/bis-gear"]),
-    "Holy Priest":     ("PRIEST",  ["priest/holy/bis-gear", "priest/healer/bis-gear"]),
+    "Holy Priest":     ("PRIEST",  ["priest/holy/bis-gear"]),
     "Resto Shaman":    ("SHAMAN",  ["shaman/restoration/bis-gear"]),
 }
 WH_HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -189,44 +188,60 @@ def parse_gear(path: str, text: str, db: _DB) -> tuple[dict[int, int], list[str]
 ARMOR_SLOT = {1: 1, 2: 2, 3: 3, 4: 15, 5: 5, 6: 9, 7: 10, 8: 6, 9: 7, 10: 8}   # WoWSims item type -> slot
 
 
+def _slot_for(it: dict, slots: dict, db: _DB, counts: dict):
+    t = it.get("type")
+    if t in ARMOR_SLOT:
+        return ARMOR_SLOT[t]
+    if t == 11:
+        return 11 + counts.get(11, 0)
+    if t == 12:
+        return 13 + counts.get(12, 0)
+    if t == 14:
+        return 18
+    if t == 13:
+        h = it.get("handType")
+        main = db.byid.get(slots.get(16)) or {}
+        if h == 3 or (h == 2 and 16 in slots and main.get("handType") != 4):
+            return 17
+        return 16
+    return None
+
+
 def parse_wowhead(html: str, db: _DB) -> dict[int, int]:
-    """The first gear set table under "Best in Slot Gear Sets": item links in page order,
-    placed by item type, until a slot repeats (= the next table starts)."""
-    start = html.find("Best in Slot Gear Sets")
-    if start < 0:
-        start = html.find("Phase 1 Raid BiS")
-    if start < 0:
-        return {}
-    slots: dict[int, int] = {}
-    seen = set()
-    rings = trinkets = 0
-    for m in re.finditer(r"item[=:](\d+)", html[start:]):
+    """The first complete gear table on a Wowhead BiS guide (the Phase 1 raid set).
+    Item links in page order are placed in slots by item type; a run of links stops where a slot
+    is taken twice. The first run that fills 15+ slots is the table, so headings and items
+    mentioned in the text around it don't matter."""
+    links = []
+    for m in re.finditer(r"item[=:](\d+)", html):
         iid = int(m.group(1))
-        if iid in seen:
-            continue
-        seen.add(iid)
+        if links and links[-1][0] == iid:
+            continue                      # icon + name link to the same item
         it = db.byid.get(iid)
-        if not it:
-            continue                     # enchants, gems and other links
-        t = it.get("type")
-        if t in ARMOR_SLOT:
-            slot = ARMOR_SLOT[t]
-        elif t == 11:
-            slot = 11 + rings; rings += 1
-        elif t == 12:
-            slot = 13 + trinkets; trinkets += 1
-        elif t == 14:
-            slot = 18
-        elif t == 13:
-            h = it.get("handType")
-            slot = 17 if (h == 3 or (h == 2 and 16 in slots and slots.get(16) and
-                                     (db.byid.get(slots[16]) or {}).get("handType") != 4)) else 16
-        else:
-            continue
-        if slot in slots or slot > 18 or (t == 11 and rings > 2) or (t == 12 and trinkets > 2):
-            break                        # next table
-        slots[slot] = iid
-    return slots
+        if it and _slot_for(it, {}, db, {}) is not None:
+            links.append((iid, it))       # skips enchants, gems and other links
+
+    def run_from(i):
+        slots, counts = {}, {}
+        for iid, it in links[i:]:
+            slot = _slot_for(it, slots, db, counts)
+            t = it.get("type")
+            if (slot in slots or slot > 18 or iid in slots.values()
+                    or (t in (11, 12) and counts.get(t, 0) >= 2)):
+                break
+            slots[slot] = iid
+            if t in (11, 12):
+                counts[t] = counts.get(t, 0) + 1
+        return slots
+
+    best: dict[int, int] = {}
+    for i in range(len(links)):
+        slots = run_from(i)
+        if len(slots) >= 15:
+            return slots
+        if len(slots) > len(best):
+            best = slots
+    return best if len(best) >= 12 else {}
 
 
 def raid_items_from_data_lua(text: str) -> dict[int, str]:
