@@ -441,12 +441,29 @@ local function refreshRoster()
         r.hist:SetText(hist or "")
         r:Show()
     end
+    -- DPS first, then tanks and healers in their own sections (their parses aren't DPS parses)
+    local groups = { dps = {}, tank = {}, healer = {} }
     for _, m in ipairs(ranked) do
-        local class = m.class and m.class:upper():gsub("%s+", "")
-        local c = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
-        local label = m.wcl or m.name
-        row(LCF:RoleIcon(m.name) .. (c and c.colorStr and ("|c%s%s|r"):format(c.colorStr, label) or label),
-            LCF.FormatParse(m.today), LCF.FormatParse(m.hist), m.wcl or m.name)
+        local role = LCF:ParseRole(m.name)
+        table.insert(groups[(role == "tank" or role == "healer") and role or "dps"], m)
+    end
+    local function showGroup(list)
+        for _, m in ipairs(list) do
+            local class = m.class and m.class:upper():gsub("%s+", "")
+            local c = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+            local label = m.wcl or m.name
+            row(LCF:RoleIcon(m.name) .. (c and c.colorStr and ("|c%s%s|r"):format(c.colorStr, label) or label),
+                LCF.FormatParse(m.today), LCF.FormatParse(m.hist), m.wcl or m.name)
+        end
+    end
+    showGroup(groups.dps)
+    if #groups.tank > 0 then
+        row("|cffffd100Tanks|r")
+        showGroup(groups.tank)
+    end
+    if #groups.healer > 0 then
+        row("|cff40ff40Healers|r |cff888888(healing parses)|r")
+        showGroup(groups.healer)
     end
     if #missing > 0 then
         row("|cff888888Not in the latest log:|r")
