@@ -226,6 +226,8 @@ def parse_wowhead(html: str, db: _DB) -> dict[int, int]:
         for iid, it in links[i:]:
             slot = _slot_for(it, slots, db, counts)
             t = it.get("type")
+            if t == 13 and slot in slots and iid not in slots.values():
+                continue                  # an "Alternative" weapon row: keep the first one
             if (slot in slots or slot > 18 or iid in slots.values()
                     or (t in (11, 12) and counts.get(t, 0) >= 2)):
                 break
