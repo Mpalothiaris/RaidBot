@@ -1102,8 +1102,9 @@ function LCF:StatChange(newLink, equipped)
 end
 
 
--- rough "how big is this upgrade" score from the stat change: stats weighted for the
--- roller's role (from the parse data) and class. An estimate to compare rollers, not a sim.
+-- rough "how big is this upgrade" score from the stat change: only offensive stats count
+-- (no Stamina, Armor, resistances or other defensive stats), weighted for the roller's role
+-- (from the parse data) and class. An estimate to compare rollers, not a sim.
 -- physical damage, in attack power per point (your numbers):
 --   Strength: 2 AP for Warrior, Paladin, Shaman, Druid; 1 for Rogue; Hunter 2 but melee only
 --   Agility:  1 AP for Druid (cat) and Rogue, 2 for Hunter, 0 for the others;
@@ -1121,6 +1122,13 @@ local CRIT_RATING_PER_PCT = 14
 local HIT_AP = { DRUID = 19.7, HUNTER = 28.05, PALADIN = 28.6, ROGUE = 14.5, SHAMAN = 48.2, WARRIOR = 27.25 }
 local EXP_AP = { DRUID = 18.9, HUNTER = 11.75, PALADIN = 56.7, ROGUE = 22.9, SHAMAN = 48.2, WARRIOR = 26.65 }
 local HIT_AP_HUNTER_MELEE, EXP_AP_HUNTER_MELEE = 52.5, 31.0
+-- 1% haste (10 rating) per class, from your tables. Melee / hunters in attack power,
+-- casters in spell damage, healers in healing (spec averages where the spec isn't known).
+local HASTE_AP = { DRUID = 7.5, HUNTER = 15.15, PALADIN = 36.4, ROGUE = 14.7, SHAMAN = 24.9, WARRIOR = 19.0 }
+local HASTE_AP_TANK = { DRUID = 15.5, PALADIN = 16.0, WARRIOR = 12.5 }
+local HASTE_AP_HUNTER_MELEE = 20.5
+local HASTE_SPELL = { DRUID = 10.7, MAGE = 9.07, PRIEST = 6.8, SHAMAN = 15.1, WARLOCK = 6.87 }
+local HASTE_HEAL = { DRUID = 12.8, PALADIN = 19.0, PRIEST = 25.15, SHAMAN = 17.0 }
 local AP_STR = { WARRIOR = 2, PALADIN = 2, SHAMAN = 2, DRUID = 2, ROGUE = 1, HUNTER = 2 }
 local AP_AGI = { WARRIOR = 0, PALADIN = 0, SHAMAN = 0, DRUID = 1, ROGUE = 1, HUNTER = 2 }
 local function critAP(class, hunterMelee, tank)
@@ -1141,45 +1149,48 @@ local function physWeights(class, hunterMelee)
         ITEM_MOD_RANGED_ATTACK_POWER_SHORT = (class == "HUNTER") and 1 or 0,
         ITEM_MOD_HIT_RATING_SHORT = "rate" .. hitAP .. ":10",
         ITEM_MOD_CRIT_RATING_SHORT = "crit" .. crit,
-        ITEM_MOD_HASTE_RATING_SHORT = "pct15",
+        ITEM_MOD_HASTE_RATING_SHORT = "rate" .. ((class == "HUNTER" and hunterMelee) and HASTE_AP_HUNTER_MELEE
+                                               or (HASTE_AP[class] or 15)) .. ":10",
         ITEM_MOD_EXPERTISE_RATING_SHORT = "rate" .. expAP .. ":10",
         LCF_DODGE_PARRY = expAP,             -- 1% less dodged/parried = 1% expertise
-        ITEM_MOD_STAMINA_SHORT = 0.1,
         ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 14,
     }
 end
 local W_CASTER = { ITEM_MOD_SPELL_POWER_SHORT = 1, ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = 1, ITEM_MOD_INTELLECT_SHORT = 0.4,
                    ITEM_MOD_HIT_RATING_SHORT = "pct12", ITEM_MOD_CRIT_RATING_SHORT = "pct10",
-                   ITEM_MOD_HASTE_RATING_SHORT = "pct10", ITEM_MOD_SPIRIT_SHORT = 0.1, ITEM_MOD_STAMINA_SHORT = 0.05,
+                   ITEM_MOD_HASTE_RATING_SHORT = "pct10", ITEM_MOD_SPIRIT_SHORT = 0.1,
                    ITEM_MOD_MANA_REGENERATION_SHORT = 0.5 }
 local W_HEAL = { ITEM_MOD_SPELL_HEALING_DONE_SHORT = 1, ITEM_MOD_SPELL_POWER_SHORT = 1, ITEM_MOD_INTELLECT_SHORT = 0.6,
                  ITEM_MOD_MANA_REGENERATION_SHORT = 2, ITEM_MOD_SPIRIT_SHORT = 0.3, ITEM_MOD_CRIT_RATING_SHORT = "pct10",
-                 ITEM_MOD_HASTE_RATING_SHORT = "pct10", ITEM_MOD_STAMINA_SHORT = 0.05 }
-local W_TANK = { ITEM_MOD_STAMINA_SHORT = 1, RESISTANCE0_NAME = 0.1, ITEM_MOD_DEFENSE_SKILL_RATING_SHORT = 1.5,
-                 ITEM_MOD_DODGE_RATING_SHORT = "pct15", ITEM_MOD_PARRY_RATING_SHORT = "pct12",
-                 ITEM_MOD_BLOCK_RATING_SHORT = "pct8", ITEM_MOD_BLOCK_VALUE_SHORT = 0.3,
-                 ITEM_MOD_STRENGTH_SHORT = 0.6, ITEM_MOD_AGILITY_SHORT = 0.6, ITEM_MOD_HIT_RATING_SHORT = "pct8",
-                 ITEM_MOD_ATTACK_POWER_SHORT = 0.2, ITEM_MOD_EXPERTISE_RATING_SHORT = "pct10", LCF_DODGE_PARRY = 10 }
+                 ITEM_MOD_HASTE_RATING_SHORT = "pct10" }
 local CASTER_CLASS = { MAGE = true, WARLOCK = true, PRIEST = true }
 local HYBRID_CLASS = { DRUID = true, SHAMAN = true, PALADIN = true }
 
 local W_PHYS_ANY = physWeights("WARRIOR")
+local function withHaste(base, perPct)
+    local w = {}
+    for k, v in pairs(base) do w[k] = v end
+    w.ITEM_MOD_HASTE_RATING_SHORT = "rate" .. perPct .. ":10"
+    return w
+end
 local function weightsFor(role, class, list, hunterMelee)
-    if role == "tank" then
-        local w = {}
-        for k, v in pairs(W_TANK) do w[k] = v end
-        w.ITEM_MOD_CRIT_RATING_SHORT = "crit" .. critAP(class, false, true)
+    if role == "tank" then       -- only offensive stats count, for tanks too (threat)
+        local w = physWeights(class, false)
+        local crit = critAP(class, false, true)
+        w.ITEM_MOD_CRIT_RATING_SHORT = "crit" .. crit
+        w.ITEM_MOD_AGILITY_SHORT = (AP_AGI[class] or 0) + crit / 20
+        w.ITEM_MOD_HASTE_RATING_SHORT = "rate" .. (HASTE_AP_TANK[class] or 12.5) .. ":10"
         return w, "tank"
     end
-    if role == "healer" then return W_HEAL, "healer" end
-    if CASTER_CLASS[class] then return W_CASTER, "caster" end
+    if role == "healer" then return withHaste(W_HEAL, HASTE_HEAL[class] or 17), "healer" end
+    if CASTER_CLASS[class] then return withHaste(W_CASTER, HASTE_SPELL[class] or 9), "caster" end
     if HYBRID_CLASS[class] then      -- the item's own stats decide: caster or physical
         local cast, phys = 0, 0
         for _, st in ipairs(list) do
             if W_CASTER[st.key] and not W_PHYS_ANY[st.key] then cast = cast + math.abs(st.delta) end
             if W_PHYS_ANY[st.key] and not W_CASTER[st.key] then phys = phys + math.abs(st.delta) end
         end
-        if cast > phys then return W_CASTER, "caster" end
+        if cast > phys then return withHaste(W_CASTER, HASTE_SPELL[class] or 9), "caster" end
     end
     return physWeights(class, hunterMelee), "physical"
 end
