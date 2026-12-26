@@ -1108,8 +1108,7 @@ end
 --   Strength: 2 AP for Warrior, Paladin, Shaman, Druid; 1 for Rogue; Hunter 2 but melee only
 --   Agility:  1 AP for Druid (cat) and Rogue, 2 for Hunter, 0 for the others;
 --             every class also gets 1% crit per 20 Agility
---   1% Hit = 60 AP, 1% crit = CRIT_AP, 1% less dodged/parried = 115 AP (up to 6.5%),
---   then 46 AP per 1% expertise from 6.5% to 14%
+--   1% Hit = 60 AP, 1% crit = CRIT_AP, 1% expertise / less dodged or parried = 115 AP
 -- value of 1% crit (= 14 crit rating) in attack power, from your table; the addon doesn't know
 -- the spec, so DPS uses the spec average and tanks (from the parse data) the tank value
 local CRIT_AP = { DRUID = 30.6, HUNTER = 37.6, PALADIN = 48.8, ROGUE = 20.1, SHAMAN = 39.3, WARRIOR = 32.4 }
@@ -1135,7 +1134,7 @@ local function physWeights(class, hunterMelee)
         ITEM_MOD_HIT_RATING_SHORT = "pct60",
         ITEM_MOD_CRIT_RATING_SHORT = "crit" .. crit,
         ITEM_MOD_HASTE_RATING_SHORT = "pct15",
-        ITEM_MOD_EXPERTISE_RATING_SHORT = "pct46",
+        ITEM_MOD_EXPERTISE_RATING_SHORT = "pct115",   -- 1% expertise = 115 AP, same as 1% less dodged/parried
         LCF_DODGE_PARRY = 115,
         ITEM_MOD_STAMINA_SHORT = 0.1,
         ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 14,
