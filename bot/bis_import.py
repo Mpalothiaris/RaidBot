@@ -241,7 +241,39 @@ def parse_wowhead(html: str, db: _DB) -> dict[int, int]:
             return slots
         if len(slots) > len(best):
             best = slots
-    return best if len(best) >= 12 else {}
+    if len(best) >= 12:
+        return best
+    return parse_wowhead_per_slot(html, db)
+
+
+def parse_wowhead_per_slot(html: str, db: _DB) -> dict[int, int]:
+    """Pages with one table per slot (BiS first, then Great / Good / Option): the first item
+    of each slot. Starts at the first slot table, so items named in the intro are skipped."""
+    m = re.search(r"Best Weapons|Best in Slot Head|Head Armor|>\s*Head\s*<|\]\s*Head\s*\[", html)
+    start = m.start() if m else 0
+    slots: dict[int, int] = {}
+    counts: dict[int, int] = {}
+    last = None
+    for mm in re.finditer(r"item[=:](\d+)", html[start:]):
+        iid = int(mm.group(1))
+        if iid == last or iid in slots.values():
+            continue
+        last = iid
+        it = db.byid.get(iid)
+        if not it:
+            continue
+        t = it.get("type")
+        if t in (11, 12):
+            if counts.get(t, 0) >= 2:
+                continue
+            slot = (11 if t == 11 else 13) + counts.get(t, 0)
+            counts[t] = counts.get(t, 0) + 1
+        else:
+            slot = _slot_for(it, slots, db, counts)
+            if slot is None or slot in slots or slot > 18:
+                continue
+        slots[slot] = iid
+    return slots if len(slots) >= 12 else {}
 
 
 def raid_items_from_data_lua(text: str) -> dict[int, str]:
