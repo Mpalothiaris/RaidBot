@@ -1066,6 +1066,61 @@ function LCF:StatChange(newLink, equipped)
     return out, (#replaced == 0) and "empty" or nil
 end
 
+
+-- rough "how big is this upgrade" score from the stat change: stats weighted for the
+-- roller's role (from the parse data) and class. An estimate to compare rollers, not a sim.
+local W_PHYS = { ITEM_MOD_STRENGTH_SHORT = 2, ITEM_MOD_AGILITY_SHORT = 2, ITEM_MOD_ATTACK_POWER_SHORT = 1,
+                 ITEM_MOD_RANGED_ATTACK_POWER_SHORT = 1, ITEM_MOD_HIT_RATING_SHORT = "pct20",
+                 ITEM_MOD_CRIT_RATING_SHORT = "pct20", ITEM_MOD_HASTE_RATING_SHORT = "pct15",
+                 ITEM_MOD_EXPERTISE_RATING_SHORT = "pct15", ITEM_MOD_STAMINA_SHORT = 0.1,
+                 ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 14 }
+local W_CASTER = { ITEM_MOD_SPELL_POWER_SHORT = 1, ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = 1, ITEM_MOD_INTELLECT_SHORT = 0.4,
+                   ITEM_MOD_HIT_RATING_SHORT = "pct12", ITEM_MOD_CRIT_RATING_SHORT = "pct10",
+                   ITEM_MOD_HASTE_RATING_SHORT = "pct10", ITEM_MOD_SPIRIT_SHORT = 0.1, ITEM_MOD_STAMINA_SHORT = 0.05,
+                   ITEM_MOD_MANA_REGENERATION_SHORT = 0.5 }
+local W_HEAL = { ITEM_MOD_SPELL_HEALING_DONE_SHORT = 1, ITEM_MOD_SPELL_POWER_SHORT = 1, ITEM_MOD_INTELLECT_SHORT = 0.6,
+                 ITEM_MOD_MANA_REGENERATION_SHORT = 2, ITEM_MOD_SPIRIT_SHORT = 0.3, ITEM_MOD_CRIT_RATING_SHORT = "pct10",
+                 ITEM_MOD_HASTE_RATING_SHORT = "pct10", ITEM_MOD_STAMINA_SHORT = 0.05 }
+local W_TANK = { ITEM_MOD_STAMINA_SHORT = 1, RESISTANCE0_NAME = 0.1, ITEM_MOD_DEFENSE_SKILL_RATING_SHORT = 1.5,
+                 ITEM_MOD_DODGE_RATING_SHORT = "pct15", ITEM_MOD_PARRY_RATING_SHORT = "pct12",
+                 ITEM_MOD_BLOCK_RATING_SHORT = "pct8", ITEM_MOD_BLOCK_VALUE_SHORT = 0.3,
+                 ITEM_MOD_STRENGTH_SHORT = 0.6, ITEM_MOD_AGILITY_SHORT = 0.6, ITEM_MOD_HIT_RATING_SHORT = "pct8",
+                 ITEM_MOD_ATTACK_POWER_SHORT = 0.2, ITEM_MOD_EXPERTISE_RATING_SHORT = "pct8" }
+local CASTER_CLASS = { MAGE = true, WARLOCK = true, PRIEST = true }
+local HYBRID_CLASS = { DRUID = true, SHAMAN = true, PALADIN = true }
+
+local function weightsFor(role, class, list)
+    if role == "tank" then return W_TANK, "tank" end
+    if role == "healer" then return W_HEAL, "healer" end
+    if CASTER_CLASS[class] then return W_CASTER, "caster" end
+    if HYBRID_CLASS[class] then      -- the item's own stats decide: caster or physical
+        local cast, phys = 0, 0
+        for _, st in ipairs(list) do
+            if W_CASTER[st.key] and not W_PHYS[st.key] then cast = cast + math.abs(st.delta) end
+            if W_PHYS[st.key] and not W_CASTER[st.key] then phys = phys + math.abs(st.delta) end
+        end
+        if cast > phys then return W_CASTER, "caster" end
+    end
+    return W_PHYS, "physical"
+end
+
+-- "pctN": shown as a percent on the item (small numbers) = N per 1%, else a rating = 1 per point
+local function weightOf(w, delta)
+    if type(w) == "string" then
+        local n = tonumber(w:match("pct(%d+)"))
+        return (math.abs(delta) <= 6) and n or 1
+    end
+    return w or 0
+end
+
+function LCF:UpgradeScore(list, class, name)
+    if not list then return nil end
+    local W, kind = weightsFor(name and self:ParseRole(name), class, list)
+    local score = 0
+    for _, st in ipairs(list) do score = score + st.delta * weightOf(W[st.key], st.delta) end
+    return score, kind
+end
+
 function LCF.FormatStatDelta(d)
     local v = (math.abs(d - math.floor(d)) > 0.05) and ("%.1f"):format(math.abs(d)) or tostring(math.floor(math.abs(d) + 0.5))
     return (d > 0 and "|cff40ff40+" or "|cffff4040-") .. v

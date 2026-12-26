@@ -1612,6 +1612,11 @@ council.state:SetPoint("TOPRIGHT", -16, -36)
 
 
 local cScroll, cContent = makeScroll(council, 10, -76, 860, 3 * ROW_H)
+council.best = council:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+council.best:SetPoint("TOPLEFT", cScroll, "BOTTOMLEFT", 4, -6)
+council.best:SetPoint("RIGHT", council, "RIGHT", -16, 0)
+council.best:SetJustifyH("LEFT")
+council.best:SetWordWrap(false)
 
 -- column layout shared by the titles and the rows: x, width, alignment
 local CCOL = {   -- x is worked out by layoutCouncil (columns sit next to each other)
@@ -1820,7 +1825,7 @@ local function layoutCouncil(showEq2, nRows)
     local rows = math.max(3, math.min(COUNCIL_MAX_ROWS, nRows or 0))
     cScroll:SetSize(rowW, rows * ROW_H)
     cContent:SetWidth(rowW)
-    council:SetSize(math.max(560, rowW + 44), 76 + rows * ROW_H + 40)
+    council:SetSize(math.max(560, rowW + 44), 76 + rows * ROW_H + 60)
 end
 
 function LCF:RefreshCouncil()
@@ -1935,6 +1940,7 @@ function LCF:RefreshCouncil()
         -- what they gain / lose with it
         local list, why = LCF:StatChange(s.link or ("item:" .. s.itemID), e.r.eq)
         row.stats.list = list
+        e.score = (e.r.resp ~= "pass") and LCF:UpgradeScore(list, class and class:upper():gsub("%s+", ""), e.name) or nil
         row.stats.note = (why == "empty") and "Compared with an empty slot." or
             ((select(4, LCF.GetItemInfoInstant(s.itemID)) == "INVTYPE_2HWEAPON") and "Compared with main hand + off hand."
              or (e.r.eq and #e.r.eq >= 2) and "Compared with the weaker of the two they wear." or nil)
@@ -1955,6 +1961,23 @@ function LCF:RefreshCouncil()
     local showEq2 = false
     for _, e in ipairs(list) do if e.r.eq and e.r.eq[2] then showEq2 = true end end
     layoutCouncil(showEq2, #list)
+
+    -- who gets the most out of it (rough score from the stat change, see the Stat change column)
+    local ups = {}
+    for _, e in ipairs(list) do
+        if e.score and e.score > 0.5 then ups[#ups + 1] = e end
+    end
+    table.sort(ups, function(a, b) return a.score > b.score end)
+    if #ups == 0 then
+        council.best:SetText(#list > 0 and "|cff999999Biggest upgrade: nobody gains stats from it (or still loading)|r" or "")
+    else
+        local parts = {}
+        for i = 1, math.min(3, #ups) do
+            parts[#parts + 1] = ("%d. %s |cff40ff40(+%d)|r"):format(i, classColorName(ups[i].name), math.floor(ups[i].score + 0.5))
+        end
+        council.best:SetText("|cffffd100Biggest upgrade:|r  " .. table.concat(parts, "   ")
+            .. "   |cff777777(rough score from the stat change)|r")
+    end
 
     local idx
     for i, id in ipairs(self.sessionOrder) do if id == council.sessionID then idx = i end end
