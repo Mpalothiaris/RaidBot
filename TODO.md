@@ -1,6 +1,6 @@
 # TODO
 
-## 1. Import the BiS lists dynamically
+## 1. Import the BiS lists dynamically - DONE (/lc_bis_sync, weekly: WoWSims for 24 specs, Wowhead for 7)
 Right now `addon/LootCouncilForever/BiS.lua` is built once from WoWSims Phase 1 screenshots.
 Idea: the bot downloads the WoWSims Forever gear sets (github.com/wowsims/forever) on a schedule
 or with a Discord command, and writes `BiS.lua` into the addon folder, the same way it writes

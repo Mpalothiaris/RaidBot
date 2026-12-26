@@ -354,6 +354,7 @@ async def on_ready():
     print(f"Logged in as {client.user} - watching "
           f"{len(WATCHED)} channel(s)")
     start_wcl_sync()
+    start_bis_sync()
     # Catch up on events posted while the bot was offline
     for cid in list(WATCHED):
         channel = client.get_channel(cid)
@@ -1289,6 +1290,43 @@ async def _wcl_loop():
         await asyncio.sleep(60)
 
 
+# ---- BiS lists: WoWSims + Wowhead -> the addon's BiS.lua (weekly, same time as the parses)
+BIS_FILE = PARSE_FILE.parent / "BiS.lua"
+DATA_FILE = PARSE_FILE.parent / "Data.lua"
+BIS_PAGES = BASE / "bis_pages"          # last downloaded Wowhead pages, to check what was read
+_bis_task = None
+_bis_status = "not synced yet"
+
+
+async def bis_sync() -> str:
+    global _bis_status
+    import bis_import
+    if not DATA_FILE.exists():
+        raise RuntimeError(f"can't find the addon at {PARSE_FILE.parent}")
+    report = await bis_import.sync(BIS_FILE, DATA_FILE, BIS_PAGES)
+    _bis_status = f"synced {time.strftime('%d/%m %H:%M')}: " + report.splitlines()[0]
+    return report
+
+
+async def _bis_loop():
+    while True:
+        await asyncio.sleep(_next_weekly_sync() + 30)
+        for attempt in range(3):
+            try:
+                print("[bis]", (await bis_sync()).replace("\n", " | "))
+                break
+            except Exception as e:
+                print("[bis] sync failed:", repr(e))
+                await asyncio.sleep(3600)
+        await asyncio.sleep(60)
+
+
+def start_bis_sync():
+    global _bis_task
+    if _bis_task is None or _bis_task.done():
+        _bis_task = asyncio.create_task(_bis_loop())
+
+
 def start_wcl_sync():
     global _wcl_task
     if not WCL.configured():
@@ -1312,6 +1350,17 @@ async def lc_sync(interaction: discord.Interaction):
         await interaction.followup.send(f"✅ {status}. Type **/reload** in WoW to see it.")
     except Exception as e:
         await interaction.followup.send(f"❌ {e}")
+
+
+@tree.command(name="lc_bis_sync", description="Download the latest BiS lists (WoWSims + Wowhead) for the WoW addon now")
+@app_commands.default_permissions(manage_messages=True)
+async def lc_bis_sync(interaction: discord.Interaction):
+    await interaction.response.defer(ephemeral=True)
+    try:
+        report = await bis_sync()
+        await interaction.followup.send(f"✅ BiS lists updated. {report}\nType **/reload** in WoW to see them.")
+    except Exception as e:
+        await interaction.followup.send(f"❌ BiS sync failed: {e}")
 
 
 @tree.command(name="lc_add", description="Look up this player's parses too (e.g. a pug who isn't in your logs)")
@@ -1379,6 +1428,7 @@ async def renamarino(interaction: discord.Interaction):
     e.add_field(name="/post_lc_list", value="See the Loot Council item list from the WoW addon (only you see it).", inline=False)
     e.add_field(name="/post_lc_list_print", value="Moderators: post the Loot Council list in this channel for everyone.", inline=False)
     e.add_field(name="/lc_sync", value="Moderators: download the latest Warcraft Logs parses for the WoW addon now.", inline=False)
+    e.add_field(name="/lc_bis_sync", value="Moderators: download the latest BiS lists (WoWSims + Wowhead) for the WoW addon now. Also runs every week with the parses.", inline=False)
     e.add_field(name="/lc_add", value="Moderators: also get parses for a player who isn't in your logs (name, realm).", inline=False)
     e.add_field(name="/lc_remove", value="Moderators: remove a player added with /lc_add.", inline=False)
     e.add_field(name="/lc_healer", value="Moderators: mark / unmark a player as a healer (healing parses).", inline=False)
