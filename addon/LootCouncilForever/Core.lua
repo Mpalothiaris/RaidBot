@@ -1104,11 +1104,32 @@ end
 
 -- rough "how big is this upgrade" score from the stat change: stats weighted for the
 -- roller's role (from the parse data) and class. An estimate to compare rollers, not a sim.
-local W_PHYS = { ITEM_MOD_STRENGTH_SHORT = 2, ITEM_MOD_AGILITY_SHORT = 2, ITEM_MOD_ATTACK_POWER_SHORT = 1,
-                 ITEM_MOD_RANGED_ATTACK_POWER_SHORT = 1, ITEM_MOD_HIT_RATING_SHORT = "pct20",
-                 ITEM_MOD_CRIT_RATING_SHORT = "pct20", ITEM_MOD_HASTE_RATING_SHORT = "pct15",
-                 ITEM_MOD_EXPERTISE_RATING_SHORT = "pct25", LCF_DODGE_PARRY = 25, ITEM_MOD_STAMINA_SHORT = 0.1,
-                 ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 14 }
+-- physical damage, in attack power per point (your numbers):
+--   Strength: 2 AP for Warrior, Paladin, Shaman, Druid; 1 for Rogue; Hunter 2 but melee only
+--   Agility:  1 AP for Druid (cat) and Rogue, 2 for Hunter, 0 for the others;
+--             every class also gets 1% crit per 20 Agility
+--   1% Hit = 60 AP, 1% crit = CRIT_AP, 1% less dodged/parried = 115 AP (up to 6.5%),
+--   then 46 AP per 1% expertise from 6.5% to 14%
+local CRIT_AP = 50          -- value of 1% crit in attack power (not from your list yet - change it here)
+local AP_STR = { WARRIOR = 2, PALADIN = 2, SHAMAN = 2, DRUID = 2, ROGUE = 1, HUNTER = 2 }
+local AP_AGI = { WARRIOR = 0, PALADIN = 0, SHAMAN = 0, DRUID = 1, ROGUE = 1, HUNTER = 2 }
+local function physWeights(class, hunterMelee)
+    local str = AP_STR[class] or 2
+    if class == "HUNTER" and not hunterMelee then str = 0 end      -- ranged damage: Agility only
+    return {
+        ITEM_MOD_STRENGTH_SHORT = str,
+        ITEM_MOD_AGILITY_SHORT = (AP_AGI[class] or 0) + CRIT_AP / 20,
+        ITEM_MOD_ATTACK_POWER_SHORT = 1,
+        ITEM_MOD_RANGED_ATTACK_POWER_SHORT = (class == "HUNTER") and 1 or 0,
+        ITEM_MOD_HIT_RATING_SHORT = "pct60",
+        ITEM_MOD_CRIT_RATING_SHORT = "pct" .. CRIT_AP,
+        ITEM_MOD_HASTE_RATING_SHORT = "pct15",
+        ITEM_MOD_EXPERTISE_RATING_SHORT = "pct46",
+        LCF_DODGE_PARRY = 115,
+        ITEM_MOD_STAMINA_SHORT = 0.1,
+        ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 14,
+    }
+end
 local W_CASTER = { ITEM_MOD_SPELL_POWER_SHORT = 1, ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = 1, ITEM_MOD_INTELLECT_SHORT = 0.4,
                    ITEM_MOD_HIT_RATING_SHORT = "pct12", ITEM_MOD_CRIT_RATING_SHORT = "pct10",
                    ITEM_MOD_HASTE_RATING_SHORT = "pct10", ITEM_MOD_SPIRIT_SHORT = 0.1, ITEM_MOD_STAMINA_SHORT = 0.05,
@@ -1124,19 +1145,20 @@ local W_TANK = { ITEM_MOD_STAMINA_SHORT = 1, RESISTANCE0_NAME = 0.1, ITEM_MOD_DE
 local CASTER_CLASS = { MAGE = true, WARLOCK = true, PRIEST = true }
 local HYBRID_CLASS = { DRUID = true, SHAMAN = true, PALADIN = true }
 
-local function weightsFor(role, class, list)
+local W_PHYS_ANY = physWeights("WARRIOR")
+local function weightsFor(role, class, list, hunterMelee)
     if role == "tank" then return W_TANK, "tank" end
     if role == "healer" then return W_HEAL, "healer" end
     if CASTER_CLASS[class] then return W_CASTER, "caster" end
     if HYBRID_CLASS[class] then      -- the item's own stats decide: caster or physical
         local cast, phys = 0, 0
         for _, st in ipairs(list) do
-            if W_CASTER[st.key] and not W_PHYS[st.key] then cast = cast + math.abs(st.delta) end
-            if W_PHYS[st.key] and not W_CASTER[st.key] then phys = phys + math.abs(st.delta) end
+            if W_CASTER[st.key] and not W_PHYS_ANY[st.key] then cast = cast + math.abs(st.delta) end
+            if W_PHYS_ANY[st.key] and not W_CASTER[st.key] then phys = phys + math.abs(st.delta) end
         end
         if cast > phys then return W_CASTER, "caster" end
     end
-    return W_PHYS, "physical"
+    return physWeights(class, hunterMelee), "physical"
 end
 
 -- "pctN": shown as a percent on the item (small numbers) = N per 1%, else a rating = 1 per point
@@ -1148,9 +1170,21 @@ local function weightOf(w, delta)
     return w or 0
 end
 
-function LCF:UpgradeScore(list, class, name)
+-- hunters use Strength only for melee: count it when the item is BiS for a melee / weave hunter
+local function hunterMeleeItem(itemID)
+    local melee, ranged = false, false
+    for _, x in ipairs(itemID and LCF:BisFor(itemID) or {}) do
+        if x[1] == "HUNTER" then
+            if x[2]:find("Melee") or x[2]:find("Weave") then melee = true else ranged = true end
+        end
+    end
+    return melee and not ranged
+end
+
+function LCF:UpgradeScore(list, class, name, itemID)
     if not list then return nil end
-    local W, kind = weightsFor(name and self:ParseRole(name), class, list)
+    local W, kind = weightsFor(name and self:ParseRole(name), class, list,
+        class == "HUNTER" and hunterMeleeItem(itemID))
     local score = 0
     for _, st in ipairs(list) do score = score + st.delta * weightOf(W[st.key], st.delta) end
     return score, kind

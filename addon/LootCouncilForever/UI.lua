@@ -1940,7 +1940,7 @@ function LCF:RefreshCouncil()
         -- what they gain / lose with it
         local list, why = LCF:StatChange(s.link or ("item:" .. s.itemID), e.r.eq)
         row.stats.list = list
-        e.score = (e.r.resp ~= "pass") and LCF:UpgradeScore(list, class and class:upper():gsub("%s+", ""), e.name) or nil
+        e.score = (e.r.resp ~= "pass") and LCF:UpgradeScore(list, class and class:upper():gsub("%s+", ""), e.name, s.itemID) or nil
         row.stats.note = (why == "empty") and "Compared with an empty slot." or
             ((select(4, LCF.GetItemInfoInstant(s.itemID)) == "INVTYPE_2HWEAPON") and "Compared with main hand + off hand."
              or (e.r.eq and #e.r.eq >= 2) and "Compared with the weaker of the two they wear." or nil)
