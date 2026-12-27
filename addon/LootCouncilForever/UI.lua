@@ -769,10 +769,15 @@ function LCF:ShowBisPanel(itemID)
     panel.bisList:SetText("|cff00ff96Best in slot for:|r\n" .. table.concat(lines, "\n"))
 end
 
+-- the two buttons share the panel's width, so they fit however narrow the window is
 panel.markAll = makeButton(panel, "Mark all LC", 120, 22)
-panel.markAll:SetPoint("BOTTOMLEFT", 12, 12)
+panel.markAll:ClearAllPoints()
+panel.markAll:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 12, 12)
+panel.markAll:SetPoint("RIGHT", panel, "BOTTOM", -3, 0)
 panel.unmarkAll = makeButton(panel, "Unmark all", 120, 22)
-panel.unmarkAll:SetPoint("LEFT", panel.markAll, "RIGHT", 6, 0)
+panel.unmarkAll:ClearAllPoints()
+panel.unmarkAll:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -12, 12)
+panel.unmarkAll:SetPoint("LEFT", panel, "BOTTOM", 3, 0)
 
 local function markBoss(on)
     local sel = main.selected
