@@ -243,7 +243,14 @@ function LCF:GET_ITEM_INFO_RECEIVED(itemID, success)
             self:RefreshUI()
         end
     end
-    if self.RefreshCouncil then self:RefreshCouncil() end
+    -- many items can arrive at once: refresh the roll window once, a moment later
+    if self.RefreshCouncil and not self.councilRefreshPending then
+        self.councilRefreshPending = true
+        C_Timer.After(0.2, function()
+            self.councilRefreshPending = false
+            self:RefreshCouncil()
+        end)
+    end
 end
 
 -- ------------------------------------------- Encounter Journal import ---
@@ -1036,16 +1043,38 @@ local function dodgeParryReduction(linkOrString)
     return total > 0 and total or nil
 end
 
+-- ask the game to load an item now (once), instead of waiting for it to turn up
+local requested = {}
+local function requestItem(linkOrString)
+    local id = LCF.ItemID and LCF.ItemID(linkOrString) or tonumber(tostring(linkOrString):match("item:(%d+)"))
+    if not id or requested[id] then return end
+    requested[id] = true
+    if C_Item and C_Item.RequestLoadItemDataByID then
+        pcall(C_Item.RequestLoadItemDataByID, id)
+    else
+        LCF.GetItemInfo(id)
+    end
+end
+
+local statsCache = {}
 local function itemStats(linkOrString)
     if not linkOrString then return nil end
+    if statsCache[linkOrString] then return statsCache[linkOrString] end
     local getStats = (C_Item and C_Item.GetItemStats) or GetItemStats
     if not getStats then return nil end
-    local ok, t = pcall(getStats, linkOrString)
-    if not ok or type(t) ~= "table" then return nil end
+    -- the stats lookup wants a full item link; short "item:..." strings are turned into one
+    local link = linkOrString
+    if type(link) == "string" and not link:find("|H") then
+        link = select(2, LCF.GetItemInfo(linkOrString))
+        if not link then requestItem(linkOrString) return nil end
+    end
+    local ok, t = pcall(getStats, link)
+    if not ok or type(t) ~= "table" then requestItem(linkOrString) return nil end
     local copy = {}
     for k, v in pairs(t) do copy[k] = v end
-    local dp = dodgeParryReduction(linkOrString)
+    local dp = dodgeParryReduction(link)
     if dp and not copy.ITEM_MOD_EXPERTISE_RATING_SHORT then copy[DODGE_PARRY_KEY] = dp end
+    statsCache[linkOrString] = copy
     return copy
 end
 
@@ -1061,6 +1090,7 @@ end
 --    or nil + "loading" while the game is still loading an item
 function LCF:StatChange(newLink, equipped)
     local new = itemStats(newLink)
+    for _, istr in ipairs(equipped or {}) do itemStats(istr) end     -- start loading all of them now
     if not new then return nil, "loading" end
     local old = {}
     equipped = equipped or {}
