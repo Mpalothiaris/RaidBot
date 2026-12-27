@@ -2052,13 +2052,28 @@ function LCF:RefreshCouncil()
             row.eq1:Show()
         end
         -- what they gain / lose with it
-        local list, why = LCF:StatChange(s.link or ("item:" .. s.itemID), e.r.eq)
+        -- a tier token has no stats: compare the piece it gives this player's class / spec
+        local newLink = s.link or ("item:" .. s.itemID)
+        local pieceNote
+        local cls = class and class:upper():gsub("%s+", "")
+        local pieceID, pieceSpec = LCF:TierPieceFor(s.itemID, cls, e.name, e.r.eq)
+        local list, why
+        if pieceID then
+            newLink = "item:" .. pieceID
+            pieceNote = ("Compared as the tier piece %s (%s)."):format(
+                LCF.GetItemInfo(pieceID) or ("item " .. pieceID), pieceSpec)
+            list, why = LCF:StatChange(newLink, e.r.eq)
+        elseif pieceSpec == "loading" then
+            list, why = nil, "loading"
+        else
+            list, why = LCF:StatChange(newLink, e.r.eq)
+        end
         row.stats.list = list
         local score, kind, parts
         if list then score, kind, parts = LCF:UpgradeScore(list, class and class:upper():gsub("%s+", ""), e.name, s.itemID) end
         e.score = (e.r.resp ~= "pass") and score or nil
         row.stats.score, row.stats.kind, row.stats.parts = score, kind, parts
-        row.stats.note = (why == "empty") and "Compared with an empty slot." or
+        row.stats.note = pieceNote or (why == "empty") and "Compared with an empty slot." or
             ((select(4, LCF.GetItemInfoInstant(s.itemID)) == "INVTYPE_2HWEAPON") and "Compared with main hand + off hand."
              or (e.r.eq and #e.r.eq >= 2) and "Compared with the weaker of the two they wear." or nil)
         if not list then

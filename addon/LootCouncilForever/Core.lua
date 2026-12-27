@@ -721,9 +721,28 @@ local SLOTS = {
     INVTYPE_RANGEDRIGHT = { 18, 16 }, INVTYPE_THROWN = { 18 }, INVTYPE_RELIC = { 18 },
 }
 
-function LCF.EquippedFor(itemID)
+-- item name from the built-in loot list (works before the game has loaded the item)
+local atlasNames
+function LCF.AtlasName(itemID)
+    if not atlasNames then
+        atlasNames = {}
+        for _, a in ipairs(ns.ATLAS_LOOT or {}) do atlasNames[a[3]] = a[4] end
+    end
+    return atlasNames[itemID]
+end
+
+-- the gear slots an item goes in; a tier token goes in the slot of the piece it gives
+function LCF.SlotsFor(itemID)
     local equipLoc = select(4, GetItemInfoInstant(itemID))
-    local slots = equipLoc and SLOTS[equipLoc]
+    if equipLoc and SLOTS[equipLoc] then return SLOTS[equipLoc] end
+    local it = LCF.db and LCF.db.items and LCF.db.items[itemID]
+    local name = (it and it.name) or LCF.AtlasName(itemID) or LCF.GetItemInfo(itemID)
+    local word = name and name:match("^Corrupted (%a+) of the")
+    if word and TOKEN_SLOT[word] then return { TOKEN_SLOT[word] } end
+end
+
+function LCF.EquippedFor(itemID)
+    local slots = LCF.SlotsFor(itemID)
     local out = {}
     if slots then
         for _, s in ipairs(slots) do
@@ -1267,6 +1286,69 @@ function LCF:UpgradeScore(list, class, name, itemID)
     return score, kind, parts
 end
 
+
+-- a tier token -> the piece it gives this roller (from the BiS lists: each spec's tier piece
+-- for that slot is listed there with its token). Role from the parse data decides first;
+-- for hybrids the gear they wear decides between caster and physical.
+local PHYS_KEYS = { ITEM_MOD_STRENGTH_SHORT = true, ITEM_MOD_AGILITY_SHORT = true, ITEM_MOD_ATTACK_POWER_SHORT = true }
+local CAST_KEYS = { ITEM_MOD_INTELLECT_SHORT = true, ITEM_MOD_SPELL_POWER_SHORT = true,
+                    ITEM_MOD_SPELL_HEALING_DONE_SHORT = true, ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = true }
+
+-- what kind of set a piece is from its stats: "tank", "heal", "caster" or "physical"
+local function pieceKind(id)
+    local st = itemStats("item:" .. id)
+    if not st then return nil end
+    if st.ITEM_MOD_DEFENSE_SKILL_RATING_SHORT or st.ITEM_MOD_DODGE_RATING_SHORT or st.ITEM_MOD_PARRY_RATING_SHORT
+       or st.ITEM_MOD_BLOCK_RATING_SHORT then return "tank" end
+    if st.ITEM_MOD_SPELL_HEALING_DONE_SHORT then return "heal" end
+    local phys = (st.ITEM_MOD_STRENGTH_SHORT or 0) + (st.ITEM_MOD_AGILITY_SHORT or 0) + (st.ITEM_MOD_ATTACK_POWER_SHORT or 0)
+    local cast = (st.ITEM_MOD_INTELLECT_SHORT or 0) + (st.ITEM_MOD_SPELL_POWER_SHORT or 0) + (st.ITEM_MOD_SPELL_DAMAGE_DONE_SHORT or 0)
+    if cast > phys then
+        if (st.ITEM_MOD_SPIRIT_SHORT or 0) > 0 or (st.ITEM_MOD_MANA_REGENERATION_SHORT or 0) > 0 then
+            if not st.ITEM_MOD_HIT_RATING_SHORT then return "heal" end
+        end
+        return "caster"
+    end
+    return "physical"
+end
+local KIND_TEXT = { tank = "tank", heal = "healer", caster = "caster", physical = "physical" }
+local CASTER_DPS = { MAGE = true, WARLOCK = true, PRIEST = true }
+local PHYS_DPS = { ROGUE = true, HUNTER = true, WARRIOR = true }
+
+-- -> piece id, text ("Bear" / "tank set" ...), or nil, "loading"
+function LCF:TierPieceFor(tokenID, class, name, equipped)
+    if not class then return nil end
+    local cands = ns.TIER_PIECES and ns.TIER_PIECES[tokenID] and ns.TIER_PIECES[tokenID][class]
+    if not cands or #cands == 0 then return nil end
+    if #cands == 1 then return cands[1], "tier" end
+    local role = name and self:ParseRole(name)
+    local want
+    if role == "tank" then want = "tank"
+    elseif role == "healer" then want = "heal"
+    elseif CASTER_DPS[class] then want = "caster"
+    elseif PHYS_DPS[class] then want = "physical"
+    else                                   -- hybrid DPS: by the gear they wear
+        local phys, cast = 0, 0
+        for _, istr in ipairs(equipped or {}) do
+            for k, v in pairs(itemStats(istr) or {}) do
+                if PHYS_KEYS[k] then phys = phys + v end
+                if CAST_KEYS[k] then cast = cast + v end
+            end
+        end
+        want = (cast > phys) and "caster" or "physical"
+    end
+    local loading, fallback = false, nil
+    for _, id in ipairs(cands) do
+        local kind = pieceKind(id)
+        if not kind then loading = true
+        elseif kind == want then return id, KIND_TEXT[kind] .. " set"
+        elseif not fallback and want ~= "tank" and kind ~= "tank" and kind ~= "heal" then fallback = id end
+    end
+    if loading then return nil, "loading" end
+    if fallback then return fallback, KIND_TEXT[pieceKind(fallback)] .. " set" end
+    return cands[1], "tier"
+end
+
 function LCF.FormatStatDelta(d)
     local v = (math.abs(d - math.floor(d)) > 0.05) and ("%.1f"):format(math.abs(d)) or tostring(math.floor(math.abs(d) + 0.5))
     return (d > 0 and "|cff40ff40+" or "|cffff4040-") .. v
@@ -1286,8 +1368,7 @@ local function gargulGear(GL, player, itemID)
     local ok, key = pcall(GL.RollOff.gearPlayerKey, GL.RollOff, player)
     local gear = ok and key and GL.RollOff.EquippedGearByPlayer and GL.RollOff.EquippedGearByPlayer[key]
     if type(gear) ~= "table" then return nil end
-    local equipLoc = select(4, GetItemInfoInstant(itemID))
-    local slots = equipLoc and SLOTS[equipLoc]
+    local slots = LCF.SlotsFor(itemID)
     local out = {}
     for _, slot in ipairs(slots or {}) do
         local istr = gear[slot]
