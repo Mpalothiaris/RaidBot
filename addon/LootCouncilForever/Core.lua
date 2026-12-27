@@ -1258,9 +1258,13 @@ function LCF:UpgradeScore(list, class, name, itemID)
     if not list then return nil end
     local W, kind = weightsFor(name and self:ParseRole(name), class, list,
         class == "HUNTER" and hunterMeleeItem(itemID))
-    local score = 0
-    for _, st in ipairs(list) do score = score + st.delta * weightOf(W[st.key], st.delta) end
-    return score, kind
+    local score, parts = 0, {}
+    for _, st in ipairs(list) do
+        local p = st.delta * weightOf(W[st.key], st.delta)
+        parts[st.key] = p
+        score = score + p
+    end
+    return score, kind, parts
 end
 
 function LCF.FormatStatDelta(d)

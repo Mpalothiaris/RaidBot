@@ -1837,7 +1837,15 @@ local function getCouncilRow(i)
         if self.note then GameTooltip:AddLine(self.note, 0.7, 0.7, 0.7, true) end
         if #self.list == 0 then GameTooltip:AddLine("No stat changes", 1, 1, 1) end
         for _, st in ipairs(self.list) do
-            GameTooltip:AddDoubleLine(st.name, LCF.FormatStatDelta(st.delta) .. "|r", 1, 1, 1)
+            local p = self.parts and self.parts[st.key]
+            local pts = (p and math.abs(p) >= 0.05) and (("  |cff999999(%s%.1f)|r"):format(p > 0 and "+" or "", p)) or
+                (self.parts and "  |cff555555(not counted)|r" or "")
+            GameTooltip:AddDoubleLine(st.name, LCF.FormatStatDelta(st.delta) .. "|r" .. pts, 1, 1, 1)
+        end
+        if self.score then
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddDoubleLine(("Upgrade score (%s, offensive stats only)"):format(self.kind or "?"),
+                ("%s%.1f"):format(self.score >= 0 and "|cff40ff40+" or "|cffff4040", self.score), 1, 0.82, 0)
         end
         GameTooltip:Show()
     end)
@@ -2046,7 +2054,10 @@ function LCF:RefreshCouncil()
         -- what they gain / lose with it
         local list, why = LCF:StatChange(s.link or ("item:" .. s.itemID), e.r.eq)
         row.stats.list = list
-        e.score = (e.r.resp ~= "pass") and LCF:UpgradeScore(list, class and class:upper():gsub("%s+", ""), e.name, s.itemID) or nil
+        local score, kind, parts
+        if list then score, kind, parts = LCF:UpgradeScore(list, class and class:upper():gsub("%s+", ""), e.name, s.itemID) end
+        e.score = (e.r.resp ~= "pass") and score or nil
+        row.stats.score, row.stats.kind, row.stats.parts = score, kind, parts
         row.stats.note = (why == "empty") and "Compared with an empty slot." or
             ((select(4, LCF.GetItemInfoInstant(s.itemID)) == "INVTYPE_2HWEAPON") and "Compared with main hand + off hand."
              or (e.r.eq and #e.r.eq >= 2) and "Compared with the weaker of the two they wear." or nil)
