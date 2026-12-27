@@ -179,6 +179,73 @@ local function makeScalable(f, key)
     return g
 end
 
+
+-- ---- edge resizing: drag the right edge (width) or the bottom edge (height). Contents keep
+-- their size; each window remembers its size. The corner grip still scales everything.
+local function savedSize(key)
+    local s = LCF.db and LCF.db.size and LCF.db.size[key]
+    return type(s) == "table" and s or nil
+end
+
+local function makeEdgeResizable(f, key, minW, minH, onDrag)
+    f:SetResizable(true)
+    f.lcfMinW, f.lcfMinH = minW, minH
+    local function bounds()
+        if f.SetResizeBounds then f:SetResizeBounds(f.lcfMinW, f.lcfMinH, 2400, 1400)
+        elseif f.SetMinResize then f:SetMinResize(f.lcfMinW, f.lcfMinH) end
+    end
+    bounds()
+    f.lcfBounds = bounds
+    local function edge(point, w, h, anchor1, x1, y1, anchor2, x2, y2, cursorTip)
+        local e = CreateFrame("Frame", nil, f)
+        e:SetFrameLevel((f:GetFrameLevel() or 1) + 15)
+        if w then e:SetWidth(w) else e:SetHeight(h) end
+        e:SetPoint(anchor1, f, anchor1, x1, y1)
+        e:SetPoint(anchor2, f, anchor2, x2, y2)
+        e:EnableMouse(true)
+        e.hl = e:CreateTexture(nil, "OVERLAY")
+        e.hl:SetAllPoints()
+        e.hl:SetColorTexture(1, 0.82, 0, 0.35)
+        e.hl:Hide()
+        e:SetScript("OnEnter", function(self)
+            self.hl:Show()
+            GameTooltip:SetOwner(self, "ANCHOR_CURSOR")
+            GameTooltip:SetText(cursorTip)
+            GameTooltip:AddLine("Right-click: back to the normal size", 1, 1, 1)
+            GameTooltip:Show()
+        end)
+        e:SetScript("OnLeave", function(self) self.hl:Hide(); GameTooltip:Hide() end)
+        e:SetScript("OnMouseDown", function(self, button)
+            if button ~= "LeftButton" then return end
+            local l, t = f:GetLeft(), f:GetTop()
+            if l and t then
+                f:ClearAllPoints()
+                f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", l, t)
+            end
+            bounds()
+            f:StartSizing(point, true)
+            if onDrag then self:SetScript("OnUpdate", function() onDrag(f) end) end
+        end)
+        e:SetScript("OnMouseUp", function(self, button)
+            if button == "RightButton" then
+                if LCF.db.size then LCF.db.size[key] = nil end
+                f.lcfReset = true
+                if onDrag then onDrag(f, true) end
+                return
+            end
+            self:SetScript("OnUpdate", nil)
+            f:StopMovingOrSizing()
+            LCF.db.size = LCF.db.size or {}
+            local w, h = f:GetSize()
+            LCF.db.size[key] = { math.floor(w + 0.5), math.floor(h + 0.5) }
+            if onDrag then onDrag(f, true) end
+        end)
+        return e
+    end
+    edge("RIGHT", 8, nil, "TOPRIGHT", 2, -26, "BOTTOMRIGHT", 2, 22, "Drag to make it narrower / wider")
+    edge("BOTTOM", nil, 8, "BOTTOMLEFT", 22, -2, "BOTTOMRIGHT", -22, -2, "Drag to make it shorter / taller")
+end
+
 local function makeScroll(parent, left, top, width, height)
     local sf = CreateFrame("ScrollFrame", nil, parent, "UIPanelScrollFrameTemplate")
     sf:SetPoint("TOPLEFT", left, top)
@@ -239,6 +306,13 @@ main:SetClampedToScreen(true)
 tinsert(UISpecialFrames, "LootCouncilForeverMain")
 main:Hide()
 makeScalable(main, "main")
+makeEdgeResizable(main, "main", 1000, H, function(f, done)
+    if done and f.lcfReset then f.lcfReset = nil; f:SetSize(W, H) end
+end)
+main:HookScript("OnShow", function(self)
+    local s = savedSize("main")
+    if s then self:SetSize(math.max(1000, s[1]), math.max(H, s[2])) end
+end)
 if main.SetTitle then
     main:SetTitle("Loot Council Forever")
 else
@@ -1823,10 +1897,42 @@ local function layoutCouncil(showEq2, nRows)
         if not showEq2 then r.eq2:Hide() end
     end
     local rows = math.max(3, math.min(COUNCIL_MAX_ROWS, nRows or 0))
-    cScroll:SetSize(rowW, rows * ROW_H)
+    local minW = math.max(560, rowW + 44)
+    local w, h = minW, 76 + rows * ROW_H + 60
+    local s = savedSize("council")              -- your size (edges), if you set one
+    if s then
+        w = math.max(minW, s[1])
+        h = math.max(76 + 3 * ROW_H + 60, s[2])
+    end
+    council.lcfMinW, council.lcfMinH = minW, 76 + 3 * ROW_H + 60
+    if council.lcfBounds then council.lcfBounds() end
+    council.lcfRowW = rowW
+    council:SetSize(w, h)
+    -- extra width goes to the Stat change column
+    local extra = w - minW
+    if extra > 0 then
+        for _, r in ipairs(cRows) do
+            r:SetWidth(rowW + extra)
+            r.stats:SetWidth(CCOL.stats[2] + extra)
+            if r.award then
+                r.award:ClearAllPoints()
+                r.award:SetPoint("RIGHT", r, "RIGHT", -2, 0)
+            end
+        end
+        rowW = rowW + extra
+    end
+    cScroll:SetSize(rowW, h - 76 - 60)
     cContent:SetWidth(rowW)
-    council:SetSize(math.max(560, rowW + 44), 76 + rows * ROW_H + 60)
 end
+
+makeEdgeResizable(council, "council", 560, 76 + 3 * ROW_H + 60, function(f, done)
+    if not done then
+        cScroll:SetHeight(math.max(3 * ROW_H, (f:GetHeight() or 0) - 76 - 60))   -- live while dragging
+        return
+    end
+    f.lcfReset = nil
+    LCF:RefreshCouncil()
+end)
 
 function LCF:RefreshCouncil()
     if not council:IsShown() then return end
