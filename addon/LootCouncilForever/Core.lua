@@ -553,6 +553,43 @@ end
 
 local function copyEntry(e) return e and { e[1], e[2], e[3], e[4] } or false end
 
+-- a picked tier token -> the piece it gives this spec (shown in the slot, linked to the token)
+local function labelKind(label)
+    if label:find("Prot") or label:find("Bear") then return "tank" end
+    if label == "Holy Paladin" or label == "Holy Priest" or label:find("Resto") then return "heal" end
+    if label:find("Mage") or label:find("Warlock") or label:find("Balance") or label:find("Elemental")
+       or label:find("Shadow Priest") then return "caster" end
+    return "physical"
+end
+
+local function pieceForSpec(label, class, token, slot, original)
+    local pieces = ns.TIER_PIECES and ns.TIER_PIECES[token] and ns.TIER_PIECES[token][class]
+    if not pieces or #pieces == 0 then return nil end
+    -- 1) the spec's own list already had that token's piece in this slot
+    local o = original and original[label] and original[label][slot]
+    if o and o[3] == token and o[1] ~= token then return o[1] end
+    -- 2) a spec of the same class and kind uses that token's piece
+    local kind = labelKind(label)
+    for other, slots in pairs(original or {}) do
+        local set = ns.BIS_SETS[other]
+        if set and set.class == class and labelKind(other) == kind then
+            for _, e in pairs(slots) do
+                if e and e[3] == token and e[1] ~= token then return e[1] end
+            end
+        end
+    end
+    -- 3) only one piece for this class
+    if #pieces == 1 then return pieces[1] end
+    -- 4) the piece whose set is for that kind of spec (tank / healer / caster / physical)
+    for _, id in ipairs(pieces) do
+        if ns.TIER_KIND and ns.TIER_KIND[id] == kind then return id end
+    end
+    for _, id in ipairs(pieces) do
+        if LCF.PieceKind and LCF.PieceKind(id) == kind then return id end
+    end
+    return pieces[1]
+end
+
 function LCF:ApplyBisEdits()
     local sets = ns.BIS_SETS
     if not sets then return end
@@ -575,8 +612,18 @@ function LCF:ApplyBisEdits()
                 if id == 0 then
                     set.slots[slot] = nil
                 else
-                    local it = self.db.items[id]
-                    set.slots[slot] = { id, it and it.name or ("item " .. id), id, "", edited = true }
+                    local piece = pieceForSpec(label, set.class, id, slot, BIS_ORIGINAL)
+                    if piece then
+                        -- a tier token: show the piece it gives this spec, linked to the token
+                        local pname = self.GetItemInfo(piece)
+                        for _, slots in pairs(BIS_ORIGINAL) do
+                            for _, e in pairs(slots) do if e and e[1] == piece then pname = pname or e[2] end end
+                        end
+                        set.slots[slot] = { piece, pname or ("item " .. piece), id, "", edited = true }
+                    else
+                        local it = self.db.items[id]
+                        set.slots[slot] = { id, it and it.name or ("item " .. id), id, "", edited = true }
+                    end
                 end
             end
         end
@@ -1341,6 +1388,7 @@ local CAST_KEYS = { ITEM_MOD_INTELLECT_SHORT = true, ITEM_MOD_SPELL_POWER_SHORT 
 
 -- what kind of set a piece is from its stats: "tank", "heal", "caster" or "physical"
 local function pieceKind(id)
+    if ns.TIER_KIND and ns.TIER_KIND[id] then return ns.TIER_KIND[id] end
     local st = itemStats("item:" .. id)
     if not st then return nil end
     if st.ITEM_MOD_DEFENSE_SKILL_RATING_SHORT or st.ITEM_MOD_DODGE_RATING_SHORT or st.ITEM_MOD_PARRY_RATING_SHORT
@@ -1356,6 +1404,7 @@ local function pieceKind(id)
     end
     return "physical"
 end
+LCF.PieceKind = pieceKind
 local KIND_TEXT = { tank = "tank", heal = "healer", caster = "caster", physical = "physical" }
 local CASTER_DPS = { MAGE = true, WARLOCK = true, PRIEST = true }
 local PHYS_DPS = { ROGUE = true, HUNTER = true, WARRIOR = true }

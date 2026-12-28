@@ -430,3 +430,25 @@ ns.TIER_PIECES = {
     [279041] = { PALADIN = { 280926, 280932, 280939 }, PRIEST = { 280914, 280921 }, ROGUE = { 280878 } },
     [279042] = { SHAMAN = { 280945, 280953, 280959 }, WARLOCK = { 280889 }, WARRIOR = { 280900, 280906 } },
 }
+
+-- what each tier piece's set is for (from the WoWSims set names)
+ns.TIER_KIND = {
+    [280450] = "caster", [280451] = "caster", [280452] = "caster", [280453] = "caster", [280454] = "caster", [280455] = "caster",
+    [280872] = "physical", [280875] = "physical", [280876] = "physical", [280877] = "physical", [280878] = "physical", [280879] = "physical",
+    [280882] = "caster", [280883] = "caster", [280886] = "caster", [280887] = "caster", [280888] = "caster", [280889] = "caster",
+    [280893] = "physical", [280894] = "physical", [280895] = "physical", [280896] = "physical", [280897] = "physical", [280898] = "physical",
+    [280899] = "physical", [280900] = "physical", [280901] = "physical", [280902] = "physical", [280903] = "physical", [280904] = "physical",
+    [280905] = "tank", [280906] = "tank", [280907] = "tank", [280908] = "tank", [280909] = "tank", [280910] = "tank",
+    [280912] = "heal", [280913] = "heal", [280914] = "heal", [280915] = "heal", [280917] = "heal", [280918] = "heal",
+    [280919] = "caster", [280920] = "caster", [280921] = "caster", [280922] = "caster", [280923] = "caster", [280924] = "caster",
+    [280925] = "physical", [280926] = "physical", [280927] = "physical", [280928] = "physical", [280929] = "physical", [280930] = "physical",
+    [280931] = "heal", [280932] = "heal", [280933] = "heal", [280934] = "heal", [280935] = "heal", [280936] = "heal",
+    [280937] = "tank", [280938] = "tank", [280939] = "tank", [280940] = "tank", [280941] = "tank", [280942] = "tank",
+    [280944] = "heal", [280945] = "heal", [280947] = "heal", [280949] = "heal", [280950] = "heal", [280951] = "heal",
+    [280952] = "physical", [280953] = "physical", [280954] = "physical", [280955] = "physical", [280956] = "physical", [280957] = "physical",
+    [280958] = "caster", [280959] = "caster", [280960] = "caster", [280961] = "caster", [280962] = "caster", [280963] = "caster",
+    [280965] = "heal", [280967] = "heal", [280971] = "heal", [280974] = "heal", [280976] = "heal", [280977] = "heal",
+    [280986] = "tank", [280987] = "tank", [280988] = "tank", [280989] = "tank", [280990] = "tank", [280991] = "tank",
+    [280992] = "physical", [280993] = "physical", [280994] = "physical", [280995] = "physical", [280996] = "physical", [280997] = "physical",
+    [280998] = "caster", [280999] = "caster", [281000] = "caster", [281001] = "caster", [281002] = "caster", [281003] = "caster",
+}
