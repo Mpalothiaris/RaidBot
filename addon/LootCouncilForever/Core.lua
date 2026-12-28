@@ -434,17 +434,45 @@ function LCF:LOOT_READY()
     end
 end
 
-function LCF:CHAT_MSG_LOOT(msg)
+-- who got the item in a loot message ("You receive loot: ..." / "Name receives loot: ...")
+local function looterOf(msg, looter)
+    if type(looter) == "string" and looter ~= "" and not isSecret(looter) then return LCF.ShortName(looter) end
+    if msg:find("^You ") then return LCF.ShortName(UnitName("player")) end
+    local name = msg:match("^([^%s]+[^:]-) receives? ")
+    return name and LCF.ShortName(name)
+end
+
+function LCF:CHAT_MSG_LOOT(msg, _, _, _, looter)
     if isSecret(msg) or type(msg) ~= "string" then return end
     local raid = self:CurrentRaid()
     if not raid then return end
+    local who = looterOf(msg, looter)
     for link in msg:gmatch("|c%x+|Hitem:[^|]+|h%[.-%]|h|r") do
         local id = self.ItemID(link)
         local q = id and qualityOf(id)
         if id and (not q or q >= 3) then
             self:AddItem(id, link, raid, nil)
             self:RecordDrop(id, link, raid, nil)
+            -- looted to them in the raid: tick it as got (everyone's addon sees the same message)
+            if who and self.db.items[id] then
+                self:SetGot(who, { id }, true, true)
+            end
         end
+    end
+end
+
+-- Gargul awards (also items given by trade, which make no loot message)
+function LCF.OnGargulAward(...)
+    local award                               -- the award is the first table Gargul passes
+    for i = 1, select("#", ...) do
+        local v = select(i, ...)
+        if type(v) == "table" and (v.awardedTo or v.itemLink or v.itemID) then award = v break end
+    end
+    if not award then return end
+    local who = award.awardedTo or award.winner or award.player
+    local id = award.itemID or (award.itemLink and LCF.ItemID(award.itemLink))
+    if type(who) == "string" and id and LCF.db.items[id] then
+        LCF:SetGot(who, { id }, true, true)
     end
 end
 
@@ -1586,6 +1614,10 @@ function LCF:HookGargul()
     pcall(GL.Events.register, GL.Events, "LCF_RollAccepted", "GL.ROLLOFF_ROLL_ACCEPTED", safe(LCF.UpdateGargulSession))
     pcall(GL.Events.register, GL.Events, "LCF_GearReceived", "GL.ROLLOFF_GEAR_RECEIVED", safe(LCF.UpdateGargulSession))
     pcall(GL.Events.register, GL.Events, "LCF_RollStopped", "GL.ROLLOFF_STOPPED", safe(LCF.OnGargulStop))
+    pcall(GL.Events.register, GL.Events, "LCF_ItemAwarded", "GL.ITEM_AWARDED", function(...)
+        local ok, err = pcall(LCF.OnGargulAward, ...)
+        if not ok then LCF:Print("Gargul: " .. tostring(err)) end
+    end)
     self:Print("Connected to Gargul - its rolls will open the Loot Council window.")
 end
 
