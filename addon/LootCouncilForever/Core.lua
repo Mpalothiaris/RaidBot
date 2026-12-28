@@ -1426,6 +1426,78 @@ function LCF:PlayerSpec(name, class)
     return best or specs[1]
 end
 
+
+-- Inspect a player and tick what they wear: items on any of their class's BiS lists, items
+-- from the loot list, and tier pieces (with their token). Only adds ticks, never removes.
+function LCF:InspectAndTick(name, unit)
+    if not unit or not UnitExists(unit) then
+        self:Print("Can't inspect " .. tostring(name) .. " - they need to be in your group.")
+        return
+    end
+    if CanInspect and not CanInspect(unit) then
+        self:Print("Can't inspect " .. tostring(name) .. " right now - get closer to them.")
+        return
+    end
+    self.pendingInspect = { guid = UnitGUID(unit), name = name, unit = unit, time = time() }
+    if InspectUnit then InspectUnit(unit) else NotifyInspect(unit) end
+end
+
+local pieceToken
+local function tokenForPiece(id)
+    if not pieceToken then
+        pieceToken = {}
+        for tok, byClass in pairs(ns.TIER_PIECES or {}) do
+            for _, list in pairs(byClass) do
+                for _, pid in ipairs(list) do pieceToken[pid] = tok end
+            end
+        end
+        for _, set in pairs(ns.BIS_SETS or {}) do
+            for _, e in pairs(set.slots) do
+                if e[3] and e[3] ~= e[1] then pieceToken[e[1]] = e[3] end
+            end
+        end
+    end
+    return pieceToken[id]
+end
+
+function LCF:INSPECT_READY(guid)
+    local p = self.pendingInspect
+    if not p or (guid and p.guid and guid ~= p.guid) then return end
+    self.pendingInspect = nil
+    local unit = p.unit
+    if not UnitExists(unit) or (p.guid and UnitGUID(unit) ~= p.guid) then return end
+    -- everything on the BiS lists of their class
+    local _, class = UnitClass(unit)
+    local onBis = {}
+    for _, set in pairs(ns.BIS_SETS or {}) do
+        if set.class == class then
+            for _, e in pairs(set.slots) do onBis[e[1]] = true end
+        end
+    end
+    local tick, found, items = {}, {}, {}
+    for slot = 1, 18 do
+        local link = GetInventoryItemLink(unit, slot)
+        local id = link and self.ItemID and self.ItemID(link) or (link and tonumber(link:match("item:(%d+)")))
+        if id then
+            local tok = tokenForPiece(id)
+            if onBis[id] or self.db.items[id] or tok then
+                tick[#tick + 1] = id
+                items[#items + 1] = id
+                if tok then tick[#tick + 1] = tok end
+                found[#found + 1] = link
+            end
+        end
+    end
+    local new = 0
+    for _, id in ipairs(items) do if not self:HasGot(p.name, id) then new = new + 1 end end
+    if #tick > 0 and self:CanEdit() then
+        self:SetGot(p.name, tick, true)
+        self:Print(("Inspected %s: wears %d BiS / raid items, %d newly ticked."):format(p.name, #found, new))
+    elseif #tick == 0 then
+        self:Print(("Inspected %s: none of their BiS or raid items are equipped."):format(p.name))
+    end
+end
+
 function LCF.FormatStatDelta(d)
     local v = (math.abs(d - math.floor(d)) > 0.05) and ("%.1f"):format(math.abs(d)) or tostring(math.floor(math.abs(d) + 0.5))
     return (d > 0 and "|cff40ff40+" or "|cffff4040-") .. v
@@ -1814,7 +1886,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
         LCF:InitDB()
         C_ChatInfo.RegisterAddonMessagePrefix(PREFIX)
         for _, e in ipairs({ "LOOT_READY", "CHAT_MSG_LOOT", "CHAT_MSG_ADDON", "CHAT_MSG_SYSTEM", "CHAT_MSG_OFFICER",
-                             "GET_ITEM_INFO_RECEIVED", "PLAYER_REGEN_ENABLED", "PLAYER_LOGIN", "GROUP_ROSTER_UPDATE", "PARTY_LOOT_METHOD_CHANGED" }) do
+                             "GET_ITEM_INFO_RECEIVED", "PLAYER_REGEN_ENABLED", "PLAYER_LOGIN", "GROUP_ROSTER_UPDATE", "PARTY_LOOT_METHOD_CHANGED", "INSPECT_READY" }) do
             frame:RegisterEvent(e)
         end
         LCF:HookTooltips()
