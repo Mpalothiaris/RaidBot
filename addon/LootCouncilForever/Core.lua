@@ -1459,15 +1459,25 @@ end
 -- from the loot list, and tier pieces (with their token). Only adds ticks, never removes.
 function LCF:InspectAndTick(name, unit)
     if not unit or not UnitExists(unit) then
-        self:Print("Can't inspect " .. tostring(name) .. " - they need to be in your group.")
+        self:Print("Can't find " .. tostring(name) .. " - target them (or have them in your group) and press Inspect again.")
         return
     end
     if CanInspect and not CanInspect(unit) then
         self:Print("Can't inspect " .. tostring(name) .. " right now - get closer to them.")
         return
     end
-    self.pendingInspect = { guid = UnitGUID(unit), name = name, unit = unit, time = time() }
-    if InspectUnit then InspectUnit(unit) else NotifyInspect(unit) end
+    local req = { guid = UnitGUID(unit), name = name, unit = unit, time = time() }
+    self.pendingInspect = req
+    self:Print(("Inspecting %s (%s)..."):format(name, UnitName(unit) or unit))
+    local ok = false
+    if InspectUnit then ok = pcall(InspectUnit, unit) end
+    if not ok and NotifyInspect then pcall(NotifyInspect, unit) end
+    C_Timer.After(5, function()
+        if self.pendingInspect == req then
+            self.pendingInspect = nil
+            self:Print(("No answer from the game when inspecting %s - try again a bit closer to them."):format(name))
+        end
+    end)
 end
 
 local pieceToken
@@ -1490,10 +1500,13 @@ end
 
 function LCF:INSPECT_READY(guid)
     local p = self.pendingInspect
-    if not p or (guid and p.guid and guid ~= p.guid) then return end
+    if not p then return end
+    if guid and p.guid and guid ~= p.guid and not (issecretvalue and (issecretvalue(guid) or issecretvalue(p.guid))) then
+        return                                   -- an inspect of someone else (e.g. another addon)
+    end
     self.pendingInspect = nil
     local unit = p.unit
-    if not UnitExists(unit) or (p.guid and UnitGUID(unit) ~= p.guid) then return end
+    if not UnitExists(unit) then return end
     -- everything on the BiS lists of their class
     local _, class = UnitClass(unit)
     local onBis = {}
@@ -1522,7 +1535,10 @@ function LCF:INSPECT_READY(guid)
         self:SetGot(p.name, tick, true)
         self:Print(("Inspected %s: wears %d BiS / raid items, %d newly ticked."):format(p.name, #found, new))
     elseif #tick == 0 then
-        self:Print(("Inspected %s: none of their BiS or raid items are equipped."):format(p.name))
+        local any = false
+        for slot = 1, 18 do if GetInventoryItemLink(unit, slot) then any = true break end end
+        self:Print(any and ("Inspected %s: none of their BiS or raid items are equipped."):format(p.name)
+            or ("Inspected %s, but the game sent no gear - try again in a moment."):format(p.name))
     end
 end
 

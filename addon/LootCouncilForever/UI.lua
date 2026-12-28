@@ -1510,17 +1510,32 @@ local PSLOT_NAME = { [1] = "Head", [2] = "Neck", [3] = "Shoulders", [15] = "Back
     [10] = "Hands", [6] = "Waist", [7] = "Legs", [8] = "Feet", [11] = "Ring 1", [12] = "Ring 2", [13] = "Trinket 1",
     [14] = "Trinket 2", [16] = "Main Hand", [17] = "Off Hand", [18] = "Ranged / Relic" }
 local PROW_H2 = 26
+-- find a player in the group. Names in the list come from Warcraft Logs ("First Surname"),
+-- so match like the parse list does: full name, without spaces, or the first name
+local function sameName(a, b)
+    a, b = LCF.ShortName(a):lower(), LCF.ShortName(b):lower()
+    return a == b or a:gsub("%s+", "") == b:gsub("%s+", "")
+        or (a:match("^(%S+)") == b:match("^(%S+)"))
+end
 local function unitFor(name)
     if not name then return nil end
-    local short = LCF.ShortName(name)
-    if LCF.ShortName(UnitName("player")) == short then return "player" end
+    local function is(u)
+        if not UnitExists(u) or not UnitIsPlayer(u) then return false end
+        local n = UnitName(u)
+        return n and not (issecretvalue and issecretvalue(n)) and sameName(n, name)
+    end
+    if sameName(UnitName("player") or "", name) then return "player" end
+    -- your target / mouseover / focus first: works outside a group too
+    for _, u in ipairs({ "target", "mouseover", "focus" }) do if is(u) then return u end end
     local prefix = IsInRaid() and "raid" or "party"
     for i = 1, (GetNumGroupMembers and GetNumGroupMembers() or 0) do
-        local u = prefix .. i
-        local n = UnitName(u)
-        if n and LCF.ShortName(n) == short then return u end
+        if is(prefix .. i) then return prefix .. i end
+    end
+    for i = 1, 40 do                              -- players around you (nameplates)
+        if is("nameplate" .. i) then return "nameplate" .. i end
     end
 end
+LCF.UnitFor = unitFor
 local function colored(name, class)
     local c = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
     return c and c.colorStr and ("|c%s%s|r"):format(c.colorStr, name) or name
@@ -1547,7 +1562,7 @@ pwin.inspect:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
     GameTooltip:SetText("Inspect & tick")
     GameTooltip:AddLine("Inspects them and ticks the BiS and raid items they wear.", 1, 1, 1, true)
-    GameTooltip:AddLine("Needs them in your group and close by. Never unticks anything.", 0.8, 0.8, 0.8, true)
+    GameTooltip:AddLine("They need to be close by: in your group, or just target them. Never unticks anything.", 0.8, 0.8, 0.8, true)
     GameTooltip:Show()
 end)
 pwin.inspect:SetScript("OnLeave", hideTip)
