@@ -430,12 +430,15 @@ local function getRosterRow(i)
     -- right-click a player: remove them from the list (e.g. people from a battleground)
     r:EnableMouse(true)
     r:SetScript("OnMouseUp", function(self, button)
-        if button == "RightButton" and self.player then LCF:HidePlayer(self.player) end
+        if not self.player then return end
+        if button == "RightButton" then LCF:HidePlayer(self.player)
+        elseif button == "LeftButton" then LCF:ShowPlayer(self.player, self.class) end
     end)
     r:SetScript("OnEnter", function(self)
         if not self.player then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText(self.player)
+        GameTooltip:AddLine("Click: their BiS gear - tick what they got", 1, 1, 1)
         GameTooltip:AddLine("Right-click: remove from this list", 1, 1, 1)
         GameTooltip:Show()
     end)
@@ -506,10 +509,10 @@ local function refreshRoster()
     table.sort(missing, function(a, b) return a.name < b.name end)
 
     local n = 0
-    local function row(text, today, hist, player)
+    local function row(text, today, hist, player, class)
         n = n + 1
         local r = getRosterRow(n)
-        r.player = player
+        r.player, r.class = player, class
         r.name:SetText(text)
         r.today:SetText(today or "")
         r.hist:SetText(hist or "")
@@ -527,7 +530,7 @@ local function refreshRoster()
             local c = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
             local label = m.wcl or m.name
             row(LCF:RoleIcon(m.name) .. (c and c.colorStr and ("|c%s%s|r"):format(c.colorStr, label) or label),
-                LCF.FormatParse(m.today), LCF.FormatParse(m.hist), m.wcl or m.name)
+                LCF.FormatParse(m.today), LCF.FormatParse(m.hist), m.wcl or m.name, class)
         end
     end
     showGroup(groups.dps)
@@ -541,7 +544,9 @@ local function refreshRoster()
     end
     if #missing > 0 then
         row("|cff888888Not in the latest log:|r")
-        for _, m in ipairs(missing) do row("|cff777777" .. m.name .. "|r", nil, nil, m.name) end
+        for _, m in ipairs(missing) do
+            row("|cff777777" .. m.name .. "|r", nil, nil, m.name, m.class and m.class:upper():gsub("%s+", ""))
+        end
     end
     local hiddenN = 0
     for _ in pairs(LCF.db.hidden or {}) do hiddenN = hiddenN + 1 end
@@ -1498,6 +1503,188 @@ end
 
 main:HookScript("OnHide", function() picker:Hide() end)
 
+
+-- ---- a player's gear window: their spec's BiS items by slot, tick what they got
+local PSLOTS = { 1, 2, 3, 15, 5, 9, 10, 6, 7, 8, 11, 12, 13, 14, 16, 17, 18 }
+local PSLOT_NAME = { [1] = "Head", [2] = "Neck", [3] = "Shoulders", [15] = "Back", [5] = "Chest", [9] = "Wrist",
+    [10] = "Hands", [6] = "Waist", [7] = "Legs", [8] = "Feet", [11] = "Ring 1", [12] = "Ring 2", [13] = "Trinket 1",
+    [14] = "Trinket 2", [16] = "Main Hand", [17] = "Off Hand", [18] = "Ranged / Relic" }
+local PROW_H2 = 26
+local function unitFor(name)
+    if not name then return nil end
+    local short = LCF.ShortName(name)
+    if LCF.ShortName(UnitName("player")) == short then return "player" end
+    local prefix = IsInRaid() and "raid" or "party"
+    for i = 1, (GetNumGroupMembers and GetNumGroupMembers() or 0) do
+        local u = prefix .. i
+        local n = UnitName(u)
+        if n and LCF.ShortName(n) == short then return u end
+    end
+end
+local function colored(name, class)
+    local c = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+    return c and c.colorStr and ("|c%s%s|r"):format(c.colorStr, name) or name
+end
+local pwin = makeWindow("LootCouncilForeverPlayer", "Player gear", 470, 120 + #PSLOTS * PROW_H2)
+pwin:SetFrameStrata("HIGH")
+makeScalable(pwin, "player")
+pwin.who = pwin:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+pwin.who:SetPoint("TOPLEFT", 16, -32)
+pwin.prev = makeButton(pwin, "<", 24, 20)
+pwin.prev:SetPoint("TOPLEFT", 16, -58)
+pwin.spec = pwin:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+pwin.spec:SetPoint("LEFT", pwin.prev, "RIGHT", 8, 0)
+pwin.next = makeButton(pwin, ">", 24, 20)
+pwin.next:SetPoint("LEFT", pwin.spec, "RIGHT", 8, 0)
+pwin.count = pwin:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+pwin.count:SetPoint("TOPRIGHT", -16, -36)
+pwin.inspect = makeButton(pwin, "Inspect", 80, 20)
+pwin.inspect:SetPoint("TOPRIGHT", -16, -58)
+pwin.inspect:SetScript("OnClick", function()
+    local unit = pwin.player and unitFor(pwin.player)
+    if unit and CanInspect and CanInspect(unit) then
+        InspectUnit(unit)
+    else
+        LCF:Print("Can't inspect " .. tostring(pwin.player) .. " - they need to be in your group and close by.")
+    end
+end)
+pwin.hint = pwin:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+pwin.hint:SetPoint("BOTTOMLEFT", 16, 12)
+pwin.hint:SetPoint("BOTTOMRIGHT", -16, 12)
+pwin.hint:SetJustifyH("LEFT")
+pwin.hint:SetWordWrap(true)
+
+local pRows2 = {}
+for i, slot in ipairs(PSLOTS) do
+    local r = CreateFrame("Button", nil, pwin)
+    r:SetSize(438, PROW_H2)
+    r:SetPoint("TOPLEFT", 16, -86 - (i - 1) * PROW_H2)
+    r.bg = r:CreateTexture(nil, "BACKGROUND")
+    r.bg:SetAllPoints()
+    r.bg:SetColorTexture(1, 1, 1, i % 2 == 0 and 0.04 or 0)
+    r:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+    r.slot = slot
+    r.slotName = r:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    r.slotName:SetPoint("LEFT", 2, 0)
+    r.slotName:SetWidth(78)
+    r.slotName:SetJustifyH("LEFT")
+    r.slotName:SetText(PSLOT_NAME[slot])
+    r.icon = r:CreateTexture(nil, "ARTWORK")
+    r.icon:SetSize(20, 20)
+    r.icon:SetPoint("LEFT", 82, 0)
+    r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.name:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 6, 1)
+    r.name:SetWidth(240)
+    r.name:SetJustifyH("LEFT")
+    r.name:SetWordWrap(false)
+    r.where = r:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    r.where:SetPoint("TOPLEFT", r.name, "BOTTOMLEFT", 0, -1)
+    r.where:SetWidth(240)
+    r.where:SetJustifyH("LEFT")
+    r.where:SetWordWrap(false)
+    r.got = CreateFrame("CheckButton", nil, r, "UICheckButtonTemplate")
+    r.got:SetSize(22, 22)
+    r.got:SetPoint("RIGHT", -30, 0)
+    r.gotLabel = r:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    r.gotLabel:SetPoint("LEFT", r.got, "RIGHT", 0, 0)
+    r.gotLabel:SetText("Got")
+    r.got:SetScript("OnClick", function(self)
+        if not r.itemID then return end
+        LCF:SetGot(pwin.player, { r.itemID, r.jump }, self:GetChecked() and true or false)
+    end)
+    r:SetScript("OnEnter", function(self)
+        if not self.itemID then return end
+        placeTip(self)
+        GameTooltip:SetHyperlink("item:" .. self.itemID)
+        GameTooltip:Show()
+    end)
+    r:SetScript("OnLeave", hideTip)
+    r:SetScript("OnClick", function(self)
+        if not self.itemID then return end
+        local _, link = LCF.GetItemInfo(self.itemID)
+        linkToChat(link, self.itemID)
+    end)
+    pRows2[i] = r
+end
+
+local function cycleSpec(dir)
+    local specs = LCF:SpecsForClass(pwin.class)
+    if #specs < 2 then return end
+    local cur = LCF:PlayerSpec(pwin.player, pwin.class)
+    local idx = 1
+    for i, l in ipairs(specs) do if l == cur then idx = i end end
+    idx = (idx - 1 + dir) % #specs + 1
+    LCF.db.playerSpec[LCF.ShortName(pwin.player):lower()] = specs[idx]
+    LCF:RefreshPlayer()
+end
+pwin.prev:SetScript("OnClick", function() cycleSpec(-1) end)
+pwin.next:SetScript("OnClick", function() cycleSpec(1) end)
+
+function LCF:RefreshPlayer()
+    if not pwin:IsShown() or not pwin.player then return end
+    local class = pwin.class
+    pwin.who:SetText(colored(pwin.player, class))
+    local label = self:PlayerSpec(pwin.player, class)
+    local set = label and ns.BIS_SETS and ns.BIS_SETS[label]
+    pwin.spec:SetText(label and self.ClassText(class, label) or "|cff999999no BiS list for this class|r")
+    local have, total = 0, 0
+    for _, r in ipairs(pRows2) do
+        local e = set and set.slots[r.slot]
+        if e then
+            local id, name, jump, where = e[1], e[2], e[3], e[4]
+            r.itemID, r.jump = id, jump
+            r.icon:SetTexture(itemIcon(id))
+            local iname, _, quality = self.GetItemInfo(id)
+            r.name:SetText(("|c%s%s|r"):format(QUALITY_COLOR[quality or 4] or "ffa335ee", iname or name))
+            local src = where
+            if jump then
+                local it = self.db.items[jump]
+                src = it and ((it.raid or "") .. " - " .. (it.boss or "")) or ""
+                if jump ~= id and it then src = (it.name or "Tier token") .. " (" .. (it.boss or "") .. ")" end
+            end
+            r.where:SetText(src or "")
+            local got = self:HasGot(pwin.player, id) or (jump and self:HasGot(pwin.player, jump))
+            r.got:SetChecked(got and true or false)
+            r.got:Show(); r.gotLabel:Show()
+            total = total + 1
+            if got then have = have + 1 end
+            r.bg:SetColorTexture(got and 0.2 or 1, got and 1 or 1, got and 0.2 or 1, got and 0.12 or ((r.slot % 2 == 0) and 0.04 or 0))
+            r.icon:SetDesaturated(false)
+        else
+            r.itemID, r.jump = nil, nil
+            r.icon:SetTexture(134400)
+            r.icon:SetDesaturated(true)
+            r.name:SetText("|cff666666-|r")
+            r.where:SetText("")
+            r.got:Hide(); r.gotLabel:Hide()
+            r.bg:SetColorTexture(1, 1, 1, 0)
+        end
+    end
+    pwin.count:SetText(("%d / %d BiS items got"):format(have, total))
+    -- other items they got (awards / ticks) that aren't on this list
+    local extra = {}
+    local onList = {}
+    for _, r in ipairs(pRows2) do if r.itemID then onList[r.itemID] = true; if r.jump then onList[r.jump] = true end end end
+    for id in pairs(self.db.got[self.ShortName(pwin.player):lower()] or {}) do
+        if not onList[id] then extra[#extra + 1] = self.GetItemInfo(id) or (self.AtlasName and self.AtlasName(id)) or ("item " .. id) end
+    end
+    table.sort(extra)
+    pwin.hint:SetText((#extra > 0 and ("|cffffd100Also got:|r " .. table.concat(extra, ", ") .. "\n") or "")
+        .. "Tick what they got. Awards from the roll window are ticked by themselves. < > changes the spec.")
+end
+
+function LCF:ShowPlayer(name, class)
+    if not name then return end
+    if not class then
+        local p = self.ParseRecord and self:ParseRecord(name)
+        class = p and p.class and p.class:upper():gsub("%s+", "")
+        if not class then class = select(2, UnitClass(name)) end
+    end
+    pwin.player, pwin.class = name, class
+    pwin:Show()
+    self:RefreshPlayer()
+end
+
 local function refreshBis()
     buildSpecs()
     if not main.bisSpec and specList[1] then main.bisSpec = specList[1].key end
@@ -2036,6 +2223,9 @@ function LCF:RefreshCouncil()
             row.bis:SetText(("|cff999999%s (%s)|r"):format(table.concat(specs, ", "), mismatch))
         else
             row.bis:SetText("|cff00ff96BiS:|r " .. table.concat(specs, ", "))
+        end
+        if LCF:HasGot(e.name, s.itemID) then
+            row.bis:SetText("|cffff8000Already has it|r  |cff777777" .. (row.bis:GetText() or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") .. "|r")
         end
         row.today:SetText(LCF.FormatParse(e.today))
         row.hist:SetText(LCF.FormatParse(e.hist))

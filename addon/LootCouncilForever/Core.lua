@@ -143,6 +143,14 @@ function LCF:SendSync()
             msgs[#msgs + 1] = ("SYNCBIS^%s^%d^%d"):format(label, slot, id)
         end
     end
+    for who, items in pairs(self.db.got) do
+        local list = {}
+        for id in pairs(items) do list[#list + 1] = tostring(id) end
+        table.sort(list)
+        for i = 1, #list, 24 do
+            msgs[#msgs + 1] = ("SYNCGOT^%s^%s"):format(who, table.concat(list, ",", i, math.min(i + 23, #list)))
+        end
+    end
     msgs[#msgs + 1] = "SYNC2^" .. #ids
     for i, m in ipairs(msgs) do
         C_Timer.After((i - 1) * 0.25, function() self:Send(m) end)   -- spaced out, WoW limits bursts
@@ -159,7 +167,12 @@ function LCF:OnSyncMessage(kind, who, a, b, c)
     local ml = self:MasterLooter()
     if not ml or who ~= ml then return end                                -- only the master looter's lists
     if kind == "SYNC1" then
-        self.incoming = { lc = {}, bis = {} }
+        self.incoming = { lc = {}, bis = {}, got = {} }
+    elseif kind == "SYNCGOT" and self.incoming then
+        if a then
+            self.incoming.got[a] = self.incoming.got[a] or {}
+            for id in (b or ""):gmatch("%d+") do self.incoming.got[a][tonumber(id)] = time() end
+        end
     elseif kind == "SYNCLC" and self.incoming then
         for id in (a or ""):gmatch("%d+") do self.incoming.lc[tonumber(id)] = true end
     elseif kind == "SYNCBIS" and self.incoming then
@@ -171,6 +184,7 @@ function LCF:OnSyncMessage(kind, who, a, b, c)
     elseif kind == "SYNC2" and self.incoming then
         for id, it in pairs(self.db.items) do it.lc = self.incoming.lc[id] or false end
         self.db.bisEdits = self.incoming.bis
+        self.db.got = self.incoming.got
         self.incoming = nil
         self:ApplyBisEdits()
         self:Print(("Got the Loot Council marks and BiS lists from the master looter %s."):format(ml))
@@ -190,6 +204,8 @@ function LCF:InitDB()
     db.items   = db.items or {}     -- [itemID] = { name, link, raid, boss, lc, added }
     db.drops   = db.drops or {}     -- recent drops, newest first
     db.history = db.history or {}   -- awards
+    db.got = db.got or {}           -- items players got: [player, lower case] = { [itemID] = time }
+    db.playerSpec = db.playerSpec or {} -- spec you picked for a player in their gear window
     db.open    = db.open or {}      -- which raid/boss headings are open in the list
     db.bisEdits = db.bisEdits or {} -- your own BiS picks: [spec] = { [slot] = itemID (0 = empty) }
     db.version = 1
@@ -813,6 +829,7 @@ function LCF:Award(sessionID, player)
         self:Print(text)
     end
     table.insert(self.db.history, 1, { itemID = s.itemID, link = s.link, player = self.ShortName(player), time = time() })
+    self:SetGot(player, { s.itemID }, true, true)
     while #self.db.history > 200 do table.remove(self.db.history) end
     s.awardedTo = self.ShortName(player)
     self:Send(("END^%s^%s"):format(sessionID, s.awardedTo))
@@ -846,7 +863,7 @@ function LCF:OnMessage(msg, sender)
         s.responses[who] = r
         if self.RefreshCouncil then self:RefreshCouncil() end
 
-    elseif kind == "SYNC1" or kind == "SYNCLC" or kind == "SYNCBIS" or kind == "SYNC2" or kind == "SYNCREQ" then
+    elseif kind == "SYNC1" or kind == "SYNCLC" or kind == "SYNCBIS" or kind == "SYNCGOT" or kind == "SYNC2" or kind == "SYNCREQ" then
         self:OnSyncMessage(kind, who, a, b, c)
 
     elseif kind == "VOTE" then
@@ -1347,6 +1364,66 @@ function LCF:TierPieceFor(tokenID, class, name, equipped)
     if loading then return nil, "loading" end
     if fallback then return fallback, KIND_TEXT[pieceKind(fallback)] .. " set" end
     return cands[1], "tier"
+end
+
+
+-- ---------------------------------------------- what players have got ---
+-- Tick items a player got in their gear window (click them in the raid list). Awards made
+-- with the addon are ticked by themselves. A tier piece also counts for its token.
+local function gotKey(name) return name and LCF.ShortName(name):lower() end
+
+function LCF:HasGot(name, itemID)
+    local g = self.db.got[gotKey(name)]
+    return g and itemID and g[itemID] ~= nil or false
+end
+
+function LCF:SetGot(name, ids, on, quiet)
+    if not quiet and not self:CanEdit() then self:RefreshUI() return end
+    local key = gotKey(name)
+    if not key then return end
+    self.db.got[key] = self.db.got[key] or {}
+    for _, id in ipairs(ids) do
+        if id then self.db.got[key][id] = on and time() or nil end
+    end
+    if not next(self.db.got[key]) then self.db.got[key] = nil end
+    self:RefreshUI()
+    if self.RefreshPlayer then self:RefreshPlayer() end
+    if self.RefreshCouncil then self:RefreshCouncil() end
+    if not quiet then self:QueueSync() end
+end
+
+-- the BiS spec shown for a player: the one you picked, else from their role (parse data)
+function LCF:SpecsForClass(class)
+    local out = {}
+    for label, set in pairs(ns.BIS_SETS or {}) do
+        if set.class == class then out[#out + 1] = label end
+    end
+    table.sort(out)
+    return out
+end
+
+function LCF:PlayerSpec(name, class)
+    local specs = self:SpecsForClass(class)
+    if #specs == 0 then return nil end
+    local saved = self.db.playerSpec[gotKey(name)]
+    for _, l in ipairs(specs) do if l == saved then return l end end
+    local role = self:ParseRole(name)
+    for _, l in ipairs(specs) do
+        if role == "tank" and isTankSpec(l) then return l end
+        if role == "healer" and isHealSpec(l) then return l end
+    end
+    -- DPS: the spec where they've got the most items, else the first one
+    local best, bestN = nil, -1
+    for _, l in ipairs(specs) do
+        if not isTankSpec(l) and not isHealSpec(l) then
+            local n = 0
+            for _, e in pairs(ns.BIS_SETS[l].slots) do
+                if self:HasGot(name, e[1]) or (e[3] and self:HasGot(name, e[3])) then n = n + 1 end
+            end
+            if n > bestN then best, bestN = l, n end
+        end
+    end
+    return best or specs[1]
 end
 
 function LCF.FormatStatDelta(d)
