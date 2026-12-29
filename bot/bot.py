@@ -188,8 +188,38 @@ def _is_signup_post(m: dict) -> bool:
     return walk(m.get("components"))
 
 
+# Raid-Helper writes the event time as a Discord timestamp: <t:1767035400:F>
+DISCORD_TS = re.compile(r"<t:(\d{9,11})(?::[a-zA-Z])?>")
+DATE_FORMAT = os.getenv("DATE_FORMAT", "%d-%m-%Y")
+
+
+def _event_date(m: dict) -> str | None:
+    """The event's date from the first Discord timestamp in the Raid-Helper post."""
+    texts = [m.get("content") or ""]
+    for e in m.get("embeds", []):
+        texts += [e.get("title") or "", e.get("description") or ""]
+        texts += [(f.get("name") or "") + " " + (f.get("value") or "") for f in (e.get("fields") or [])]
+    texts += _component_texts(m.get("components", []))
+    for t in texts:
+        hit = DISCORD_TS.search(t or "")
+        if hit:
+            return time.strftime(DATE_FORMAT, time.localtime(int(hit.group(1))))
+    return None
+
+
 def raw_event_title(m: dict) -> str | None:
     """Pull the event title out of a raw Raid-Helper message (Discord JSON)."""
+    title = _raw_event_name(m)
+    if title and INCLUDE_DATE and not DATE_TIME.search(title):
+        when = _event_date(m)
+        if when:
+            title = f"{title} {when}"
+        else:
+            print("  (no date found in the Raid-Helper post)")
+    return title
+
+
+def _raw_event_name(m: dict) -> str | None:
     if not _is_rh_author(m.get("author", {})):
         return None
     if not _is_signup_post(m):
