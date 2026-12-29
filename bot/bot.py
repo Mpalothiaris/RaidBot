@@ -71,7 +71,9 @@ PREFIX = os.getenv("NAME_PREFIX", "")
 SLUGIFY = os.getenv("SLUGIFY", "true").lower() == "true"
 
 # Add the event date to the name, e.g. "onyxia-21-12-2026-sign-up" (default: no date)
-INCLUDE_DATE = os.getenv("INCLUDE_DATE", "false").lower() == "true"
+# The event's date goes in the channel name (from the newest Raid-Helper event).
+# Turn it off with SHOW_DATE=false in .env (the old INCLUDE_DATE setting isn't used any more).
+INCLUDE_DATE = os.getenv("SHOW_DATE", "true").lower() == "true"
 
 # Text added after the name, e.g. "onyxia-21-12-2026-sign-up"
 SUFFIX = os.getenv("NAME_SUFFIX", " sign-up")
