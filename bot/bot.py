@@ -192,7 +192,7 @@ def _is_signup_post(m: dict) -> bool:
 
 # Raid-Helper writes the event time as a Discord timestamp: <t:1767035400:F>
 DISCORD_TS = re.compile(r"<t:(\d{9,11})(?::[a-zA-Z])?>")
-DATE_FORMAT = os.getenv("DATE_FORMAT", "%d-%m-%Y")
+DATE_FORMAT = os.getenv("DATE_FORMAT", "%d-%m")       # day-month, no year
 
 
 def _event_date(m: dict) -> str | None:
@@ -212,13 +212,18 @@ def _event_date(m: dict) -> str | None:
 def raw_event_title(m: dict) -> str | None:
     """Pull the event title out of a raw Raid-Helper message (Discord JSON)."""
     title = _raw_event_name(m)
-    if title and INCLUDE_DATE and not DATE_TIME.search(title):
-        when = _event_date(m)
-        if when:
-            title = f"{title} {when}"
-        else:
-            print("  (no date found in the Raid-Helper post)")
-    return title
+    if not title or not INCLUDE_DATE:
+        return title
+    # the date from the event time; if there is none, the date written in the name (no year)
+    when = _event_date(m)
+    written = re.search(r"\b(\d{1,2})[/.\-](\d{1,2})(?:[/.\-]\d{2,4})?\b", title)
+    name = clean(DATE_TIME.sub(" ", title)) or title
+    if not when and written:
+        when = f"{int(written.group(1)):02d}-{int(written.group(2)):02d}"
+    if when:
+        return f"{name} {when}"
+    print("  (no date found in the Raid-Helper post)")
+    return name
 
 
 def _raw_event_name(m: dict) -> str | None:
