@@ -1045,12 +1045,12 @@ class WarcraftLogs:
             for name, s in addon_seen_players().items():
                 extra[name] = s
             for name, s in load_extra_players().items():
-                extra[name] = s
+                extra[name] = dict(s, manual=True)
             added = []
             for name, s in extra.items():
                 if any(_same_player(name, p) for p in players):
                     continue
-                players[name] = {"class": s.get("class"), "zones": {}, "extra": True,
+                players[name] = {"class": s.get("class"), "zones": {}, "extra": True, "manual": s.get("manual"),
                                  "server": {"slug": _slug(s.get("realm")) or gsrv.get("slug") or "",
                                             "region": (s.get("region") or region or "").lower()}}
                 added.append(name)
@@ -1086,6 +1086,17 @@ class WarcraftLogs:
                 return (f'character(name: {json.dumps(p["_name"])}, serverSlug: {json.dumps(slug)}, '
                         f'serverRegion: {json.dumps((srv.get("region") or "").lower())})')
 
+            # players the bot already has numbers for stay, even when they're not in the latest log
+            for n, c in list(cache.items()):
+                if n.startswith("_") or not isinstance(c, dict):
+                    continue
+                has = any(c.get(k) and c[k][1] is not None for k in ("today", "hist"))
+                if not has or any(_same_player(n, p) for p in players):
+                    continue
+                if n.lower() in hidden or any(_same_player(n, h) and " " not in h for h in hidden):
+                    continue
+                players[n] = {"class": c.get("class"), "zones": {}, "extra": True, "known": True,
+                              "server": {"slug": gsrv.get("slug") or "", "region": region}}
             healers = load_healers()
             for n, p in players.items():
                 if any(_same_player(n, h) for h in healers):
@@ -1150,6 +1161,7 @@ class WarcraftLogs:
                         v, role = best(ch.get("d")), "dps"
                         if v is None:
                             v, role = best(ch.get("t")), "tank"
+                    fresh = v is not None          # Warcraft Logs actually sent a number
                     c = cache.setdefault(n, {})
                     key = "today" if tf == "Today" else "hist"
                     if v is None and c.get(key) and c[key][1] is not None:
@@ -1157,7 +1169,7 @@ class WarcraftLogs:
                     c[key] = (now, v)
                     if players[n].get("healer"):
                         c["role"] = (now, "healer")
-                    elif v is not None and (tf == "Historical" or "role" not in c):
+                    elif fresh and (tf == "Historical" or "role" not in c):
                         c["role"] = (now, role)      # tank only when there is no DPS parse
             try:
                 WCL_CACHE_FILE.write_text(json.dumps({**cache, "_version": 2}), encoding="utf-8")
@@ -1165,6 +1177,8 @@ class WarcraftLogs:
                 print("[wcl] could not save cache:", e)
             for n in names:
                 c = cache.get(n, {})
+                if players[n].get("class") and c:
+                    c["class"] = players[n]["class"]
                 vals = {k: c[k][1] for k in ("today", "hist") if c.get(k) and c[k][1] is not None}
                 if vals:
                     players[n]["zones"][WCL_RAID] = vals
@@ -1173,6 +1187,15 @@ class WarcraftLogs:
                 if players[n].get("healer"):
                     players[n]["role"] = "healer"
 
+            try:
+                WCL_CACHE_FILE.write_text(json.dumps({**cache, "_version": 2}), encoding="utf-8")
+            except Exception:
+                pass
+            # players from the addon's group list with no numbers at all aren't written out
+            for n in list(players):
+                p = players[n]
+                if p.get("extra") and not p.get("manual") and n not in in_log and not p["zones"]:
+                    players.pop(n)
             latest_raid = WCL_RAID
             when = time.strftime("%d/%m %H:%M", time.localtime(rep["startTime"] / 1000))
             label = f"{WCL_RAID} (log {when})"
