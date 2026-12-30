@@ -30,7 +30,7 @@ SOURCES = {
     "Shockadin":             ("PALADIN", "ui/specs/paladin/retribution/gear_sets/p1_holy_shock.gear.siml"),
     "Rogue (Mutilate)":      ("ROGUE",   "ui/specs/rogue/dps/gear_sets/muti/muti.gear.json"),
     "Rogue (Combat)":        ("ROGUE",   "ui/specs/rogue/dps/gear_sets/sinister/sinister_ar.gear.json"),
-    "Rogue (Subtlety)":      ("ROGUE",   "ui/specs/rogue/dps/gear_sets/hemo/hemo.gear.json"),
+    # "Rogue (Subtlety)" (Hemo) is set by hand - not imported
     "Elemental Shaman":      ("SHAMAN",  "ui/specs/shaman/elemental/defaults.siml"),
     "Enhancement Shaman":    ("SHAMAN",  "ui/specs/shaman/enhancement/defaults.siml"),
     "Affliction Warlock":    ("WARLOCK", "ui/specs/warlock/dps/gear_sets/aff_wrack.gear.json"),
@@ -47,7 +47,7 @@ SOURCES = {
 # specs WoWSims has no raid list for: read from the Wowhead Forever BiS guides
 # (first gear set table under "Best in Slot Gear Sets" = the Phase 1 raid set).
 # The bot tries each address until one works.
-# Feral Cat Druid and Shadow Priest are never imported: you set them yourself, they keep their list.
+# Feral Cat Druid, Shadow Priest and Hemo Rogue (Subtlety) are never imported: you set them yourself, they keep their list.
 WH = "https://www.wowhead.com/forever/guide/classes/"
 WOWHEAD = {
     "Resto Druid":     ("DRUID",   ["druid/restoration/bis-gear"]),
@@ -404,7 +404,7 @@ async def sync(bis_file: Path, data_lua: Path, page_dir: Path | None = None) -> 
 
     report = (f"{len(sets) - len(wowhead_ok)} specs from WoWSims"
               + (f", {len(wowhead_ok)} from Wowhead" if wowhead_ok else "")
-              + (f", {len(kept)} kept as they were (healers, Bear, Prot Paladin, Feral Cat, Shadow Priest)" if kept else "") + ".")
+              + (f", {len(kept)} kept as they were (healers, Bear, Prot Paladin, Feral Cat, Shadow Priest, Hemo Rogue)" if kept else "") + ".")
     report += ("\nChanged: " + "; ".join(changes)) if changes else "\nNo changes since the last BiS sync."
     if problems:
         report += "\nNote: " + "; ".join(problems)
