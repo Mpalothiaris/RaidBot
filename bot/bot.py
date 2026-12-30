@@ -997,7 +997,9 @@ class WarcraftLogs:
             print("[wcl] raid zones:", zones)
         return self.zones
 
-    async def sync(self, force: bool = False) -> str:
+    async def sync(self, force: bool = False, guild_only: bool | None = None) -> str:
+        """force: fetch again even if fresh. guild_only: only the guild's members on Warcraft Logs
+        (the automatic weekly sync); default: only when not forced."""
         """Same numbers as the guild rankings page: each player's Best Perf. Avg per raid,
         with the timeframe set to Today and to Historical."""
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=90)) as session:
@@ -1040,12 +1042,47 @@ class WarcraftLogs:
                 players.setdefault(name, {"class": a.get("subType"), "zones": {},
                                           "server": {"slug": srv, "region": region}})
             in_log = set(players)
+
+            # the guild's members on Warcraft Logs
+            WCL_CLASS = {1: "Death Knight", 2: "Druid", 3: "Hunter", 4: "Mage", 5: "Monk", 6: "Paladin",
+                         7: "Priest", 8: "Rogue", 9: "Shaman", 10: "Warlock", 11: "Warrior"}
+            members: dict[str, dict] = {}
+            try:
+                page = 1
+                while page <= 10:
+                    d = await self.gql(session, """query($g: Int!, $p: Int!) { guildData { guild(id: $g) {
+                             members(limit: 100, page: $p) { has_more_pages
+                               data { name classID server { slug region { slug } } } } } } }""",
+                                       {"g": WCL_GUILD_ID, "p": page})
+                    mem = ((((d.get("guildData") or {}).get("guild") or {}).get("members")) or {})
+                    for mbr in mem.get("data") or []:
+                        if mbr.get("name"):
+                            srv = mbr.get("server") or {}
+                            members[mbr["name"]] = {
+                                "class": WCL_CLASS.get(mbr.get("classID")), "zones": {},
+                                "server": {"slug": srv.get("slug") or gsrv.get("slug") or "",
+                                           "region": ((srv.get("region") or {}).get("slug") or region).lower()}}
+                    if not mem.get("has_more_pages"):
+                        break
+                    page += 1
+                print(f"[wcl] guild members on Warcraft Logs: {len(members)}")
+            except RuntimeError as e:
+                print("[wcl] couldn't get the guild's members:", e)
+            only_guild = (guild_only if guild_only is not None else not force) and bool(members)
+            if only_guild:
+                # the automatic sync: only the guild's members
+                players = {n: dict(p, **({"class": players[n]["class"]} if n in players and players[n].get("class") else {}))
+                           for n, p in members.items()}
+            else:
+                for n, p in members.items():
+                    players.setdefault(n, p)
             # + players from your raids (addon) and the ones added with /lc_add
             extra = {}
-            for name, s in addon_seen_players().items():
-                extra[name] = s
-            for name, s in load_extra_players().items():
-                extra[name] = dict(s, manual=True)
+            if not only_guild:
+                for name, s in addon_seen_players().items():
+                    extra[name] = s
+                for name, s in load_extra_players().items():
+                    extra[name] = dict(s, manual=True)
             added = []
             for name, s in extra.items():
                 if any(_same_player(name, p) for p in players):
@@ -1087,7 +1124,7 @@ class WarcraftLogs:
                         f'serverRegion: {json.dumps((srv.get("region") or "").lower())})')
 
             # players the bot already has numbers for stay, even when they're not in the latest log
-            for n, c in list(cache.items()):
+            for n, c in (list(cache.items()) if not only_guild else []):
                 if n.startswith("_") or not isinstance(c, dict):
                     continue
                 has = any(c.get(k) and c[k][1] is not None for k in ("today", "hist"))
@@ -1194,8 +1231,8 @@ class WarcraftLogs:
             # players from the addon's group list with no numbers at all aren't written out
             for n in list(players):
                 p = players[n]
-                if p.get("extra") and not p.get("manual") and n not in in_log and not p["zones"]:
-                    players.pop(n)
+                if not p.get("manual") and n not in in_log and not p["zones"]:
+                    players.pop(n)          # no parses and not in the latest log (e.g. alts)
             latest_raid = WCL_RAID
             when = time.strftime("%d/%m %H:%M", time.localtime(rep["startTime"] / 1000))
             label = f"{WCL_RAID} (log {when})"
@@ -1204,8 +1241,9 @@ class WarcraftLogs:
             if y:
                 print("[wcl] example Yarona:", y)
             pts = getattr(self, "points", None)
-            self.last_status = (f"synced {time.strftime('%H:%M')}: {len(in_log)} players "
-                                f"from the latest log ({label})"
+            self.last_status = (f"synced {time.strftime('%H:%M')}: "
+                                + (f"{len(players)} guild members" if only_guild else f"{len(in_log)} players from the latest log")
+                                + f" ({label})"
                                 + (f" - API points left this hour: {pts[0]}/{pts[1]}" if pts and pts[1] else ""))
             if added:
                 self.last_status += f". Also looked up {len(added)} players who weren't in the log"
@@ -1341,7 +1379,7 @@ async def _wcl_loop():
         await asyncio.sleep(_next_weekly_sync())
         for attempt in range(3):          # if it fails (e.g. no API points), retry after an hour
             try:
-                print("[wcl]", await WCL.sync(force=True))
+                print("[wcl]", await WCL.sync(force=True, guild_only=True))   # weekly: guild members only
                 break
             except Exception as e:
                 WCL.last_status = f"sync failed: {e}"
