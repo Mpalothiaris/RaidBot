@@ -28,7 +28,7 @@ LootCouncilForever_Parses = {
         ["Percy Longstrider"] = { class = "Hunter", role = "dps", today = 82.2, hist = 82.7, zones = { ["Hyjal Summit"] = { today = 82.2, hist = 82.7 } } },
         ["Slw Clap"] = { class = "Priest", role = "dps", today = 89.3, hist = 91.1, zones = { ["Hyjal Summit"] = { today = 89.3, hist = 91.1 } } },
         ["Thandoras Trias"] = { class = "Warrior", role = "dps", today = 55.6, hist = 66.0, zones = { ["Hyjal Summit"] = { today = 55.6, hist = 66.0 } } },
-        ["Thy Foe"] = { class = "Rogue", role = "dps", today = 68.2, hist = 77.2, zones = { ["Hyjal Summit"] = { today = 68.2, hist = 77.2 } } },
+        ["Thy Foe"] = { class = "Rogue", role = "dps", today = 77.2, hist = 77.2, zones = { ["Hyjal Summit"] = { today = 77.2, hist = 77.2 } } },
         ["Vortigan Everforge"] = { class = "Paladin", role = "dps", today = 88.4, hist = 89.3, zones = { ["Hyjal Summit"] = { today = 88.4, hist = 89.3 } } },
         ["Vulkan Guts"] = { class = "Warrior", role = "dps", today = 42.6, hist = 43.3, zones = { ["Hyjal Summit"] = { today = 42.6, hist = 43.3 } } },
         ["Whhy Arat"] = { class = "Rogue", role = "dps", today = 80.3, hist = 81.2, zones = { ["Hyjal Summit"] = { today = 80.3, hist = 81.2 } } },
