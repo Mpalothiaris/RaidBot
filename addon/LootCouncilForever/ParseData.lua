@@ -12,7 +12,7 @@ LootCouncilForever_Parses = {
         ["Bat Lok"] = { class = "Paladin", role = "tank", today = 85.6, hist = 84.3, zones = { ["Hyjal Summit"] = { today = 85.6, hist = 84.3 } } },
         ["Brynna Stormbraid"] = { class = "Shaman", role = "dps", today = 82.0, hist = 83.5, zones = { ["Hyjal Summit"] = { today = 82.0, hist = 83.5 } } },
         ["Curvne Ill"] = { class = "Druid", role = "dps", today = 75.6, hist = 74.5, zones = { ["Hyjal Summit"] = { today = 75.6, hist = 74.5 } } },
-        ["Datenshi Merigold"] = { class = "Warlock", role = "dps", today = 64.4, hist = 66.5, zones = { ["Hyjal Summit"] = { today = 64.4, hist = 66.5 } } },
+        ["Datenshi Merigold"] = { class = "Warlock", role = "dps", today = 66.5, hist = 66.5, zones = { ["Hyjal Summit"] = { today = 66.5, hist = 66.5 } } },
         ["Dorfus Maximus"] = { class = "Shaman", role = "dps", today = 72.2, hist = 75.1, zones = { ["Hyjal Summit"] = { today = 72.2, hist = 75.1 } } },
         ["Foodandwater Portalsoneg"] = { class = "Mage", role = "dps", today = 84.1, hist = 85.3, zones = { ["Hyjal Summit"] = { today = 84.1, hist = 85.3 } } },
         ["Fried Kitty"] = { class = "Druid", role = "healer", today = 38.4, hist = 53.3, zones = { ["Hyjal Summit"] = { today = 38.4, hist = 53.3 } } },
