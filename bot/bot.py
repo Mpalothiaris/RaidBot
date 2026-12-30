@@ -1228,6 +1228,18 @@ class WarcraftLogs:
                 WCL_CACHE_FILE.write_text(json.dumps({**cache, "_version": 2}), encoding="utf-8")
             except Exception:
                 pass
+            # players entered by hand (outside the guild): always on the list
+            for name, m in load_manual_parses().items():
+                if name.lower() in hidden:
+                    continue                        # removed in the addon
+                hit = next((p for p in players if _same_player(p, name)), None)
+                if hit and players[hit]["zones"]:
+                    continue                        # Warcraft Logs has numbers for them
+                vals = {k: m[k] for k in ("today", "hist") if m.get(k) is not None}
+                key = hit or name
+                players[key] = {"class": m.get("class") or (players.get(key) or {}).get("class"),
+                                "role": m.get("role") or "dps", "manual": True,
+                                "zones": {WCL_RAID: vals} if vals else {}}
             # players from the addon's group list with no numbers at all aren't written out
             for n in list(players):
                 p = players[n]
@@ -1242,7 +1254,7 @@ class WarcraftLogs:
                 print("[wcl] example Yarona:", y)
             pts = getattr(self, "points", None)
             self.last_status = (f"synced {time.strftime('%H:%M')}: "
-                                + (f"{len(players)} guild members" if only_guild else f"{len(in_log)} players from the latest log")
+                                + (f"{len(members)} guild members" if only_guild else f"{len(in_log)} players from the latest log")
                                 + f" ({label})"
                                 + (f" - API points left this hour: {pts[0]}/{pts[1]}" if pts and pts[1] else ""))
             if added:
@@ -1326,6 +1338,16 @@ def addon_seen_players() -> dict[str, dict]:
 
 
 WCL_HEALERS_FILE = BASE / "wcl_healers.json"      # players set with /lc_healer
+WCL_MANUAL_FILE = BASE / "wcl_manual.json"        # parses entered by hand (players outside the guild)
+
+
+def load_manual_parses() -> dict[str, dict]:
+    """{name: {class, role, today, hist}} - always written to the addon; for guild members a
+    number from Warcraft Logs is used instead when there is one."""
+    try:
+        return json.loads(WCL_MANUAL_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
 DEFAULT_HEALERS = ["Nomad Nomadovich", "Mystic Ward", "Fried Kitty", "Ginger Ahmed"]
 
 
@@ -1444,7 +1466,7 @@ async def lc_sync(interaction: discord.Interaction):
         return
     await interaction.response.defer(ephemeral=True)
     try:
-        status = await WCL.sync(force=True)
+        status = await WCL.sync(force=True, guild_only=True)     # guild members only; the rest by hand
         await interaction.followup.send(f"✅ {status}. Type **/reload** in WoW to see it.")
     except Exception as e:
         await interaction.followup.send(f"❌ {e}")
